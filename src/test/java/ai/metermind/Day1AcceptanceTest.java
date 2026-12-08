@@ -3,8 +3,6 @@ package ai.metermind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
@@ -13,34 +11,15 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
-/** Real HTTP against a real PostgreSQL. Point DB_URL at a scratch database. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/metermind_test}",
-        "metermind.seed-demo=true", "metermind.demo-password=test-only-password"})
-@ExtendWith(OutputCaptureExtension.class)
-class Day1AcceptanceTest {
-    private static final String PASSWORD = "test-only-password";
-
-    @Value("${local.server.port}") int port;
-    @Autowired JdbcClient db;
-
-    private final HttpClient http = HttpClient.newHttpClient();
-    private final ObjectMapper json = new ObjectMapper();
-    private String acmeAdmin;
+class Day1AcceptanceTest extends ApiTest {
     private String acmeViewer;
     private String globexAdmin;
-
-    record Reply(int status, JsonNode body, String correlationId) {}
+    private String acmeAdmin;
 
     @BeforeEach
     void signIn() throws Exception {
@@ -126,6 +105,7 @@ class Day1AcceptanceTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
     void secretsAreHashedAndNotLogged(CapturedOutput output) throws Exception {
         JsonNode tokens = login("acme", "admin@acme.test");
         String access = tokens.path("accessToken").asString();
@@ -160,34 +140,4 @@ class Day1AcceptanceTest {
         return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
-    private JsonNode login(String tenant, String email) throws Exception {
-        Reply reply = call("POST", "/api/auth/login", null,
-                "{\"tenant\":\"" + tenant + "\",\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}");
-        assertThat(reply.status()).isEqualTo(200);
-        return reply.body();
-    }
-
-    private Reply refresh(String token) throws Exception {
-        return call("POST", "/api/auth/refresh", null, "{\"refreshToken\":\"" + token + "\"}");
-    }
-
-    private String createCustomer(String token) throws Exception {
-        Reply reply = call("POST", "/api/customers", token,
-                "{\"externalRef\":\"" + UUID.randomUUID() + "\",\"name\":\"Initech\"}");
-        assertThat(reply.status()).isEqualTo(201);
-        return reply.body().path("id").asString();
-    }
-
-    private URI uri(String path) {
-        return URI.create("http://127.0.0.1:" + port + path);
-    }
-
-    private Reply call(String method, String path, String token, String body) throws Exception {
-        var request = HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
-                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
-        if (token != null) request.header("Authorization", "Bearer " + token);
-        var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        JsonNode node = response.body().isEmpty() ? null : json.readTree(response.body());
-        return new Reply(response.statusCode(), node, response.headers().firstValue("X-Correlation-ID").orElse(null));
-    }
 }

@@ -1,0 +1,145 @@
+package ai.metermind.billing;
+
+import ai.metermind.security.Caller;
+import ai.metermind.security.Roles;
+import ai.metermind.web.ApiException;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class Catalog {
+    record NewMetric(@NotBlank @Pattern(regexp = "[a-z0-9_]{1,60}") String code, @NotBlank @Size(max = 40) String unit) {}
+    record NewPlan(@NotBlank @Size(max = 60) String planCode, @Min(1) int version, @NotNull UUID metricId,
+            @NotBlank @Pattern(regexp = "INR|USD|EUR") String currency, @NotEmpty @Size(max = 20) List<Pricing.Tier> tiers) {}
+    record NewSubscription(@NotNull UUID customerId, @NotNull UUID planVersionId, @NotNull Instant startsAt, Instant endsAt) {}
+    record Id(UUID id) {}
+
+    private final JdbcClient db;
+
+    Catalog(JdbcClient db) { this.db = db; }
+
+    public List<Pricing.Tier> tiers(UUID tenantId, UUID planVersionId) {
+        return db.sql("SELECT up_to, unit_price FROM pricing_tiers WHERE tenant_id = ? AND plan_version_id = ? ORDER BY ordinal")
+                .params(tenantId, planVersionId)
+                .query((rs, n) -> new Pricing.Tier(rs.getObject(1, Long.class), rs.getBigDecimal(2))).list();
+    }
+
+    @PostMapping("/metrics")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(Roles.BILL)
+    Id metric(@AuthenticationPrincipal Caller c, @Valid @RequestBody NewMetric r) {
+        UUID id = UUID.randomUUID();
+        write("INSERT INTO metric_definitions (id, tenant_id, code, unit) VALUES (?, ?, ?, ?)",
+                id, c.tenantId(), r.code(), r.unit());
+        return new Id(id);
+    }
+
+    @GetMapping("/metrics")
+    @PreAuthorize(Roles.READ)
+    List<Map<String, Object>> metrics(@AuthenticationPrincipal Caller c) {
+        return db.sql("SELECT id, code, unit, active FROM metric_definitions WHERE tenant_id = ? ORDER BY code LIMIT 200")
+                .param(c.tenantId()).query().listOfRows();
+    }
+
+    @GetMapping("/customers")
+    @PreAuthorize(Roles.READ)
+    List<Map<String, Object>> customers(@AuthenticationPrincipal Caller c) {
+        return db.sql("""
+                SELECT id, external_ref AS "externalRef", name FROM customer_accounts
+                WHERE tenant_id = ? ORDER BY name, id LIMIT 200""").param(c.tenantId()).query().listOfRows();
+    }
+
+    @PostMapping("/plans")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(Roles.BILL)
+    @Transactional
+    Id plan(@AuthenticationPrincipal Caller c, @Valid @RequestBody NewPlan r) {
+        try {
+            Pricing.validate(r.tiers());
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TIERS", e.getMessage());
+        }
+        UUID id = UUID.randomUUID();
+        write("INSERT INTO plan_versions (id, tenant_id, metric_id, plan_code, version, currency) VALUES (?, ?, ?, ?, ?, ?)",
+                id, c.tenantId(), r.metricId(), r.planCode(), r.version(), r.currency());
+        for (int i = 0; i < r.tiers().size(); i++) {
+            var t = r.tiers().get(i);
+            write("INSERT INTO pricing_tiers (tenant_id, plan_version_id, ordinal, up_to, unit_price) VALUES (?, ?, ?, ?, ?)",
+                    c.tenantId(), id, i, t.upTo(), t.unitPrice());
+        }
+        return new Id(id);
+    }
+
+    @GetMapping("/plans")
+    @PreAuthorize(Roles.READ)
+    List<Map<String, Object>> plans(@AuthenticationPrincipal Caller c) {
+        return db.sql("""
+                SELECT id, plan_code AS "planCode", version, currency, metric_id AS "metricId" FROM plan_versions
+                WHERE tenant_id = ? ORDER BY plan_code, version LIMIT 200""").param(c.tenantId()).query().listOfRows();
+    }
+
+    @GetMapping("/plans/{id}/quote")
+    @PreAuthorize(Roles.READ)
+    Pricing.Quote quote(@AuthenticationPrincipal Caller c, @PathVariable UUID id, @RequestParam long quantity) {
+        var tiers = tiers(c.tenantId(), id);
+        if (tiers.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Plan not found");
+        if (quantity < 0 || quantity > 1_000_000_000_000L) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Quantity out of range");
+        }
+        return Pricing.price(tiers, quantity);
+    }
+
+    @PostMapping("/subscriptions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(Roles.BILL)
+    Id subscribe(@AuthenticationPrincipal Caller c, @Valid @RequestBody NewSubscription r) {
+        if (!boundary(r.startsAt()) || (r.endsAt() != null && (!boundary(r.endsAt()) || !r.endsAt().isAfter(r.startsAt())))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_BILLING_BOUNDARY",
+                    "Subscriptions start and end at 00:00 UTC on the first of a month");
+        }
+        UUID metric = db.sql("SELECT metric_id FROM plan_versions WHERE tenant_id = ? AND id = ?")
+                .params(c.tenantId(), r.planVersionId()).query(UUID.class).optional()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Plan not found"));
+        UUID id = UUID.randomUUID();
+        write("""
+                INSERT INTO subscriptions (id, tenant_id, customer_id, plan_version_id, metric_id, starts_at, ends_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                id, c.tenantId(), r.customerId(), r.planVersionId(), metric, Periods.ts(r.startsAt()), Periods.ts(r.endsAt()));
+        return new Id(id);
+    }
+
+    @GetMapping("/subscriptions")
+    @PreAuthorize(Roles.READ)
+    List<Map<String, Object>> subscriptions(@AuthenticationPrincipal Caller c) {
+        return db.sql("""
+                SELECT id, customer_id AS "customerId", plan_version_id AS "planVersionId", metric_id AS "metricId",
+                       starts_at AS "startsAt", ends_at AS "endsAt"
+                FROM subscriptions WHERE tenant_id = ? ORDER BY starts_at DESC, id LIMIT 200""")
+                .param(c.tenantId()).query().listOfRows();
+    }
+
+    private static boolean boundary(Instant i) {
+        return Periods.start(Periods.of(i)).equals(i);
+    }
+
+    private void write(String sql, Object... params) {
+        try {
+            db.sql(sql).params(params).update();
+        } catch (DataIntegrityViolationException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "CONFLICT", "Duplicate, overlapping or unknown reference");
+        }
+    }
+}
