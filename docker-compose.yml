@@ -9,4 +9,9 @@ services:
   kafka:
     image: apache/kafka:4.1.0
     ports: ["127.0.0.1:9092:9092"]
+  redis:
+    image: redis:7
+    # No persistence on purpose: after a restart a counter is missing, so quotas fail closed until rebuilt.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6379:6379"]
 volumes: { pgdata: {} }

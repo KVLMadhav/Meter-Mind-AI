@@ -34,6 +34,9 @@ class UsageController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize(Roles.INGEST)
     UsageService.Accepted submit(@AuthenticationPrincipal Caller c, @Valid @RequestBody Submit r) {
+        if (r.eventId().startsWith("rsv:")) {
+            throw new ai.metermind.web.ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "The rsv: prefix is reserved");
+        }
         return usage.accept(c.tenantId(), new UsageService.Command(r.eventId(), r.customerId(), r.metricId(),
                 r.quantity(), r.occurredAt(), r.metadata()));
     }
