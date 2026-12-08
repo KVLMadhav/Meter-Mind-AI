@@ -3,6 +3,7 @@ package ai.metermind.events;
 import ai.metermind.billing.UsageService.Envelope;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,7 +20,8 @@ import tools.jackson.databind.ObjectMapper;
 /** At-least-once delivery plus idempotent processing. Not exactly-once across Kafka and PostgreSQL. */
 @Service
 public class Aggregator {
-    public static final String TOPIC = "metermind.usage.v1";
+    /** Configurable so that tests never read the running application's messages. */
+    public static final String TOPIC_PROPERTY = "${metermind.topic:metermind.usage.v1}";
     public static final String CONSUMER = "usage-aggregator";
 
     private final JdbcClient db;
@@ -34,7 +36,7 @@ public class Aggregator {
         this.metrics = metrics;
     }
 
-    @KafkaListener(topics = TOPIC)
+    @KafkaListener(topics = TOPIC_PROPERTY)
     void onMessage(String payload) {
         try {
             var envelope = json.readValue(payload, Envelope.class);
@@ -72,16 +74,16 @@ public class Aggregator {
     @Configuration
     static class KafkaSetup {
         @Bean
-        NewTopic usageTopic() { return TopicBuilder.name(TOPIC).partitions(3).replicas(1).build(); }
+        NewTopic usageTopic(@Value(TOPIC_PROPERTY) String topic) { return TopicBuilder.name(topic).partitions(3).replicas(1).build(); }
 
         @Bean
-        NewTopic deadLetterTopic() { return TopicBuilder.name(TOPIC + "-dlt").partitions(3).replicas(1).build(); }
+        NewTopic deadLetterTopic(@Value(TOPIC_PROPERTY) String topic) { return TopicBuilder.name(topic + "-dlt").partitions(3).replicas(1).build(); }
 
         /** Three attempts, then the message goes to the dead-letter topic. */
         @Bean
-        DefaultErrorHandler kafkaErrors(KafkaTemplate<Object, Object> template) {
+        DefaultErrorHandler kafkaErrors(KafkaTemplate<Object, Object> template, @Value(TOPIC_PROPERTY) String topic) {
             return new DefaultErrorHandler(new DeadLetterPublishingRecoverer(template,
-                    (record, e) -> new org.apache.kafka.common.TopicPartition(TOPIC + "-dlt", record.partition())),
+                    (record, e) -> new org.apache.kafka.common.TopicPartition(topic + "-dlt", record.partition())),
                     new FixedBackOff(1000, 2));
         }
     }

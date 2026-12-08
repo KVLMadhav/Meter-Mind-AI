@@ -37,7 +37,7 @@ class Day3AggregationTest extends ApiTest {
         submit(f, "b-" + UUID.randomUUID(), 5);
         await("aggregate 12", () -> total(f) == 12);
 
-        kafka.send(Aggregator.TOPIC, "k", payload(a)).get();
+        kafka.send("metermind.usage.test", "k", payload(a)).get();
         String after = "c-" + UUID.randomUUID();
         submit(f, after, 1);
         await("aggregate 13", () -> total(f) >= 13);
@@ -86,7 +86,7 @@ class Day3AggregationTest extends ApiTest {
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, "127.0.0.1:1", ProducerConfig.MAX_BLOCK_MS_CONFIG, 500,
                 ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
                 ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class)));
-        var relay = new OutboxRelay(db, broken, new SimpleMeterRegistry());
+        var relay = new OutboxRelay(db, broken, new SimpleMeterRegistry(), "metermind.usage.test");
         String where = " WHERE usage_event_id = (SELECT id FROM usage_events WHERE event_id = ?)";
         // Hold a row lock-free window: make it due only for the broken relay by running it in a transaction.
         db.sql("UPDATE outbox_events SET attempts = 4, claim_owner = 'dead-instance', claim_expires_at = now() - interval '1 second'"

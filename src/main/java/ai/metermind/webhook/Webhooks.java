@@ -122,7 +122,7 @@ public class Webhooks {
         db.sql("""
                 UPDATE webhook_deliveries d SET claim_expires_at = now() + interval '60 seconds', attempts = d.attempts + 1
                 FROM webhook_targets t
-                WHERE t.id = d.target_id AND d.id IN (
+                WHERE t.id = d.target_id AND t.active AND d.id IN (
                     SELECT id FROM webhook_deliveries WHERE status = 'PENDING' AND next_attempt_at <= now()
                     AND (claim_expires_at IS NULL OR claim_expires_at < now()) LIMIT 5 FOR UPDATE SKIP LOCKED)
                 RETURNING d.id, t.url, t.signing_secret, d.event_type, d.payload, d.attempts""")

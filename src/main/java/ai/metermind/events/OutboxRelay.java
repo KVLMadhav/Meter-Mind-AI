@@ -25,8 +25,11 @@ public class OutboxRelay {
     private final KafkaTemplate<Object, Object> kafka;
     private final MeterRegistry metrics;
     private final String owner = UUID.randomUUID().toString();
+    private final String topic;
 
-    public OutboxRelay(JdbcClient db, KafkaTemplate<Object, Object> kafka, MeterRegistry metrics) {
+    public OutboxRelay(JdbcClient db, KafkaTemplate<Object, Object> kafka, MeterRegistry metrics,
+            @org.springframework.beans.factory.annotation.Value(Aggregator.TOPIC_PROPERTY) String topic) {
+        this.topic = topic;
         this.db = db;
         this.kafka = kafka;
         this.metrics = metrics;
@@ -64,7 +67,7 @@ public class OutboxRelay {
 
     private void publish(Claimed row) {
         try {
-            kafka.send(Aggregator.TOPIC, row.key(), row.payload()).get(12, TimeUnit.SECONDS);
+            kafka.send(topic, row.key(), row.payload()).get(12, TimeUnit.SECONDS);
             db.sql("""
                     UPDATE outbox_events SET status = 'PUBLISHED', published_at = now(), claim_owner = NULL,
                         claim_expires_at = NULL, last_error = NULL WHERE id = ? AND claim_owner = ?""")
