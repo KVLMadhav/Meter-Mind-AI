@@ -1,0 +1,13 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1c2330; }
+main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+.login { max-width: 320px; } .login form { display: grid; gap: .5rem; }
+header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+nav { display: flex; gap: .25rem; flex-wrap: wrap; }
+nav button[aria-current="true"] { background: #1c2330; color: white; }
+button, input, select { font: inherit; padding: .4rem .7rem; border: 1px solid #c5cbd6; border-radius: 6px; margin-right: .25rem; }
+section { background: white; border: 1px solid #e1e5ec; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #eceff4; white-space: nowrap; }
+.error { color: #a4161a; } .muted { color: #677085; }
+.badge { font-size: .75rem; padding: .15rem .5rem; border-radius: 9px; background: #e8ebf1; }
+.badge.BLOCKED { background: #fde2e2; color: #8a0f14; } .badge.FINALIZED { background: #dcf3e3; color: #13602f; }

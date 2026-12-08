@@ -37,10 +37,14 @@ public class Aggregator {
     @KafkaListener(topics = TOPIC)
     void onMessage(String payload) {
         try {
-            apply(json.readValue(payload, Envelope.class));
+            var envelope = json.readValue(payload, Envelope.class);
+            if (envelope.correlationId() != null) org.slf4j.MDC.put("correlationId", envelope.correlationId());
+            apply(envelope);
         } catch (RuntimeException e) {
             metrics.counter("metermind.consumer.failures").increment();
             throw e;
+        } finally {
+            org.slf4j.MDC.remove("correlationId");
         }
     }
 

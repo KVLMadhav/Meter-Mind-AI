@@ -25,9 +25,12 @@ server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
 management:
-  endpoints.web.exposure.include: health
+  endpoints.web.exposure.include: health,prometheus
 logging:
   pattern.level: "%5p [cid=%X{correlationId:-}]"
 metermind:
+  webhooks:
+    # true only for local development: allows http and private addresses.
+    allow-private: ${WEBHOOKS_ALLOW_PRIVATE:false}
   seed-demo: ${METERMIND_SEED_DEMO:false}
   demo-password: ${METERMIND_DEMO_PASSWORD:}

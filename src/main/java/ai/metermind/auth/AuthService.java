@@ -69,6 +69,13 @@ public class AuthService {
         return issue(session.get());
     }
 
+    public java.util.Map<String, Object> me(UUID tenantId, UUID userId) {
+        return db.sql("""
+                SELECT u.email, t.slug AS tenant, m.role FROM tenant_memberships m
+                JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id
+                WHERE m.tenant_id = ? AND m.user_id = ?""").params(tenantId, userId).query().singleRow();
+    }
+
     public void logout(UUID familyId) {
         db.sql("UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = ? AND revoked_at IS NULL")
                 .param(familyId).update();

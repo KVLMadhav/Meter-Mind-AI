@@ -20,7 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Real HTTP against real services. Point TEST_DB_URL at a scratch database. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/metermind_test}",
-        "metermind.seed-demo=true", "metermind.demo-password=test-only-password"})
+        "metermind.seed-demo=true", "metermind.webhooks.allow-private=true", "metermind.webhooks.backoff-seconds=0", "metermind.demo-password=test-only-password"})
 abstract class ApiTest {
     static final String PASSWORD = "test-only-password";
 

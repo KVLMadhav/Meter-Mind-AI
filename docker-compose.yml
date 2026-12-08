@@ -1,17 +1,67 @@
-# Local development only.
+# Local development only. Every port is bound to 127.0.0.1.
 services:
   postgres:
     image: postgres:16
     environment: { POSTGRES_DB: metermind, POSTGRES_USER: metermind, POSTGRES_PASSWORD: local-dev-only }
     ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
-
-  kafka:
-    image: apache/kafka:4.1.0
-    ports: ["127.0.0.1:9092:9092"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "metermind"], interval: 3s, retries: 30 }
   redis:
     image: redis:7
     # No persistence on purpose: after a restart a counter is missing, so quotas fail closed until rebuilt.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, retries: 30 }
+  kafka:
+    image: apache/kafka:4.1.0
+    ports: ["127.0.0.1:9092:29092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+  app:
+    build: .
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      DB_URL: jdbc:postgresql://postgres:5432/metermind
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_HOST: redis
+      METERMIND_SEED_DEMO: "true"
+      METERMIND_DEMO_PASSWORD: ${METERMIND_DEMO_PASSWORD:?set it in .env, see .env.example}
+      WEBHOOKS_ALLOW_PRIVATE: "true"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+    restart: on-failure
+  web:
+    build: ./web
+    ports: ["127.0.0.1:3000:80"]
+    depends_on: [app]
+  receiver:
+    image: python:3.12-slim
+    command: ["python", "/tools/webhook_receiver.py"]
+    volumes: ["./tools:/tools:ro"]
+    ports: ["127.0.0.1:9000:9000"]
+  prometheus:
+    image: prom/prometheus:latest
+    volumes: ["./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:latest
+    environment: { GF_AUTH_ANONYMOUS_ENABLED: "true", GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer }
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
 volumes: { pgdata: {} }

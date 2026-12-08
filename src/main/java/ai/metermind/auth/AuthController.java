@@ -33,6 +33,12 @@ class AuthController {
         return auth.refresh(r.refreshToken());
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/me")
+    @PreAuthorize(ai.metermind.security.Roles.READ)
+    java.util.Map<String, Object> me(@AuthenticationPrincipal Caller caller) {
+        return auth.me(caller.tenantId(), caller.userId());
+    }
+
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('TENANT_ADMIN','BILLING_MANAGER','DEVELOPER','VIEWER')")
