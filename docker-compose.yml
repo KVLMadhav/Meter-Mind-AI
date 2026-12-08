@@ -1,0 +1,8 @@
+# Local development only.
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_DB: metermind, POSTGRES_USER: metermind, POSTGRES_PASSWORD: local-dev-only }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes: { pgdata: {} }

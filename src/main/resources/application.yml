@@ -1,0 +1,16 @@
+# Defaults below are for LOCAL DEVELOPMENT ONLY. Set the variables in any shared environment.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/metermind}
+    username: ${DB_USER:metermind}
+    password: ${DB_PASSWORD:local-dev-only}
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+management:
+  endpoints.web.exposure.include: health
+logging:
+  pattern.level: "%5p [cid=%X{correlationId:-}]"
+metermind:
+  seed-demo: ${METERMIND_SEED_DEMO:false}
+  demo-password: ${METERMIND_DEMO_PASSWORD:}
