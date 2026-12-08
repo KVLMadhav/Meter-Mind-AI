@@ -11,6 +11,9 @@ jobs:
         env: { POSTGRES_DB: metermind, POSTGRES_USER: metermind, POSTGRES_PASSWORD: local-dev-only }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U metermind" --health-interval 5s --health-retries 10
+      kafka:
+        image: apache/kafka:4.1.0
+        ports: ["9092:9092"]
     env:
       PGPASSWORD: local-dev-only
       TEST_DB_URL: jdbc:postgresql://localhost:5432/metermind_test
