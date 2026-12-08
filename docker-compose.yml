@@ -38,12 +38,22 @@ services:
       METERMIND_DEMO_PASSWORD: ${METERMIND_DEMO_PASSWORD:?set it in .env, see .env.example}
       WEBHOOKS_ALLOW_PRIVATE: "true"
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_URL: http://ai:8000
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local-dev-only}
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       kafka: { condition: service_started }
     restart: on-failure
+  ai:
+    build: ./ai-service
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local-dev-only}
+      AI_PROVIDER: ${AI_PROVIDER:-fake}
+      AI_MODEL: ${AI_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   web:
     build: ./web
     ports: ["127.0.0.1:3000:80"]

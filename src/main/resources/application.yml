@@ -29,6 +29,10 @@ management:
 logging:
   pattern.level: "%5p [cid=%X{correlationId:-}]"
 metermind:
+  ai:
+    enabled: ${AI_ENABLED:false}
+    url: ${AI_URL:http://localhost:8000}
+    service-token: ${AI_SERVICE_TOKEN:local-dev-only}
   webhooks:
     # true only for local development: allows http and private addresses.
     allow-private: ${WEBHOOKS_ALLOW_PRIVATE:false}

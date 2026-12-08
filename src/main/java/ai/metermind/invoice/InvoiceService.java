@@ -289,8 +289,10 @@ public class InvoiceService {
 
     private Aggregate aggregate(Invoice i) {
         return db.sql("""
-                SELECT quantity, revision FROM usage_aggregates WHERE customer_id = ? AND metric_id = ? AND period_start = ?""")
-                .params(i.customerId(), i.metricId(), i.periodStart())
+                SELECT a.quantity, a.revision FROM usage_aggregates a JOIN invoices i
+                    ON i.tenant_id = a.tenant_id AND i.customer_id = a.customer_id AND i.metric_id = a.metric_id
+                   AND i.period_start = a.period_start WHERE i.id = ?""")
+                .param(i.id())
                 .query((rs, n) -> new Aggregate(rs.getLong(1), rs.getLong(2))).optional().orElse(new Aggregate(0, 0));
     }
 

@@ -141,6 +141,14 @@ class Day4QuotaTest extends ApiTest {
     }
 
     @Test
+    void aMonthWithNoReservationsStartsItsOwnCounter() throws Exception {
+        var f = withQuota(2);
+        redis.delete(redis.keys("mm:quota:*:" + f.customerId() + ":*"));
+        assertThat(reserve(f, UUID.randomUUID().toString(), 1, 300).status()).isEqualTo(200);
+        assertThat(remaining(f)).isEqualTo(1);
+    }
+
+    @Test
     void otherTenantCannotTouchOurQuota() throws Exception {
         var f = withQuota(3);
         String id = UUID.randomUUID().toString();

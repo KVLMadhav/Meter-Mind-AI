@@ -76,6 +76,10 @@ class QuotaCounter {
         redis.execute(REPLACE, List.of(scope.key()), args.toArray());
     }
 
+    void delete(Scope scope) {
+        redis.delete(scope.key());
+    }
+
     /** Null when Redis has no trustworthy counter. */
     Long remaining(Scope scope) {
         var values = redis.<String, String>opsForHash().multiGet(scope.key(), List.of("limit", "used"));

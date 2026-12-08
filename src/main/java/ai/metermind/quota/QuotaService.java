@@ -42,7 +42,11 @@ class QuotaService {
         this.metrics = metrics;
     }
 
+    /** The counter is removed before the limit changes, so a failure leaves no counter rather than a stale one. */
     void setLimit(QuotaCounter.Scope scope, long limit) {
+        redisCall(() -> tx.executeWithoutResult(s -> {
+        lock(scope, false);
+        counter.delete(scope);
         try {
             db.sql("""
                     INSERT INTO quota_limits (tenant_id, customer_id, metric_id, limit_units) VALUES (?, ?, ?, ?)
@@ -51,13 +55,34 @@ class QuotaService {
         } catch (DataIntegrityViolationException e) {
             throw notFound();
         }
-        rebuild(scope);
+        load(scope);
+        }));
     }
 
     /** Rebuild the counter from PostgreSQL. */
     void rebuild(QuotaCounter.Scope scope) {
         redisCall(() -> tx.executeWithoutResult(s -> {
             lock(scope, false);
+            load(scope);
+        }));
+        metrics.counter("metermind.quota.decisions", "result", "rebuilt").increment();
+    }
+
+    /** A month with no held or committed units is provably zero, so its counter may be created. */
+    private boolean startNewPeriod(QuotaCounter.Scope scope) {
+        return redisCall(() -> tx.execute(s -> {
+            lock(scope, false);
+            long used = db.sql("""
+                    SELECT count(*) FROM reservations WHERE tenant_id = ? AND customer_id = ? AND metric_id = ?
+                    AND period_start = ? AND state IN ('HELD','COMMITTED')""")
+                    .params(scope.tenantId(), scope.customerId(), scope.metricId(), scope.period()).query(Long.class).single();
+            if (used > 0) return false;
+            load(scope);
+            return true;
+        }));
+    }
+
+    private void load(QuotaCounter.Scope scope) {
             long limit = limit(scope);
             Object[] where = {scope.tenantId(), scope.customerId(), scope.metricId(), scope.period()};
             long committed = db.sql("""
@@ -69,8 +94,6 @@ class QuotaService {
                     AND metric_id = ? AND period_start = ? AND state = 'HELD'""").params(where)
                     .query((rs, n) -> holds.put(rs.getString(1), rs.getLong(2))).list();
             counter.replace(scope, limit, committed, holds);
-        }));
-        metrics.counter("metermind.quota.decisions", "result", "rebuilt").increment();
     }
 
     Map<String, Object> status(QuotaCounter.Scope scope) {
@@ -89,6 +112,17 @@ class QuotaService {
     }
 
     Reservation reserve(QuotaCounter.Scope scope, String reservationId, long quantity, int ttlSeconds) {
+        try {
+            return attempt(scope, reservationId, quantity, ttlSeconds);
+        } catch (ApiException e) {
+            if (e.code().equals("QUOTA_UNAVAILABLE") && startNewPeriod(scope)) {
+                return attempt(scope, reservationId, quantity, ttlSeconds);
+            }
+            throw e;
+        }
+    }
+
+    private Reservation attempt(QuotaCounter.Scope scope, String reservationId, long quantity, int ttlSeconds) {
         String hash = Tokens.hash(scope.customerId() + "|" + scope.metricId() + "|" + quantity);
         Reservation result = redisCall(() -> tx.execute(s -> {
             lock(scope, true);

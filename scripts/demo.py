@@ -76,7 +76,12 @@ def main():
     wait("signed webhook", lambda: any(e["invoiceId"] == invoice for e in call("GET", RECEIVER + "/")["events"]))
     print("Webhook received and signature verified")
     call("DELETE", f"{API}/webhooks/{hook['id']}")
-    print("Left BLOCKED for the dashboard:", blocked_invoice(period))
+    blocked = blocked_invoice(period)
+    print("Left BLOCKED for the dashboard:", blocked)
+    if os.environ.get("AI_ENABLED") == "true":
+        answer = call("POST", API + "/ai/explain", {"topic": "FINDING", "invoiceId": blocked})
+        assert answer["provider"] == "fake" and answer["observed_facts"], answer
+        print("AI explanation (FAKE provider):", answer["observed_facts"][0]["text"])
 
 if __name__ == "__main__":
     main()

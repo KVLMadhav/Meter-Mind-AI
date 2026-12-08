@@ -121,6 +121,21 @@ public class Catalog {
         return new Id(id);
     }
 
+    record End(@NotNull Instant endsAt) {}
+
+    /** Ends an open subscription at a future month boundary, so a new plan can start there. */
+    @PostMapping("/subscriptions/{id}/end")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(Roles.BILL)
+    void end(@AuthenticationPrincipal Caller c, @PathVariable UUID id, @Valid @RequestBody End r) {
+        if (!boundary(r.endsAt()) || !r.endsAt().isAfter(Instant.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_BILLING_BOUNDARY", "endsAt must be a future month boundary");
+        }
+        int changed = db.sql("UPDATE subscriptions SET ends_at = ? WHERE tenant_id = ? AND id = ? AND ends_at IS NULL")
+                .params(Periods.ts(r.endsAt()), c.tenantId(), id).update();
+        if (changed == 0) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "No open subscription found");
+    }
+
     @GetMapping("/subscriptions")
     @PreAuthorize(Roles.READ)
     List<Map<String, Object>> subscriptions(@AuthenticationPrincipal Caller c) {

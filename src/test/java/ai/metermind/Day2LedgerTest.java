@@ -90,6 +90,20 @@ class Day2LedgerTest extends ApiTest {
     }
 
     @Test
+    void planChangeTakesEffectAtTheNextMonth() throws Exception {
+        var f = fixture();
+        String sub = db.sql("SELECT id::text FROM subscriptions WHERE customer_id = ?::uuid").param(f.customerId())
+                .query(String.class).single();
+        var next = f.period().plusMonths(2).toInstant();
+        String body = "{\"endsAt\":\"" + next + "\"}";
+        assertThat(call("POST", "/api/subscriptions/" + sub + "/end", token("globex", "admin@globex.test"), body).status())
+                .isEqualTo(404);
+        assertThat(call("POST", "/api/subscriptions/" + sub + "/end", f.token(), body).status()).isEqualTo(204);
+        created(f.token(), "/api/subscriptions", "{\"customerId\":\"" + f.customerId() + "\",\"planVersionId\":\""
+                + f.planId() + "\",\"startsAt\":\"" + next + "\"}");
+    }
+
+    @Test
     void ledgerRowsCannotBeEdited() throws Exception {
         var f = fixture();
         String event = UUID.randomUUID().toString();

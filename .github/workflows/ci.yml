@@ -54,11 +54,22 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  ai:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ai-service } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+
   stack:
     runs-on: ubuntu-latest
-    needs: [verify, web]
+    needs: [verify, web, ai]
     env:
       METERMIND_DEMO_PASSWORD: ci-only-demo-password
+      AI_ENABLED: "true"   # fake provider, no paid service
     steps:
       - uses: actions/checkout@v5
       - run: docker compose config --quiet

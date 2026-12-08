@@ -38,7 +38,7 @@ class InvoiceController {
     List<Map<String, Object>> list(@AuthenticationPrincipal Caller c) {
         return db.sql("""
                 SELECT i.id, c.name AS "customer", i.period_start AS "periodStart", i.kind, i.state, i.currency,
-                       i.quantity, i.total FROM invoices i JOIN customer_accounts c ON c.id = i.customer_id
+                       i.quantity, i.total FROM invoices i JOIN customer_accounts c ON c.tenant_id = i.tenant_id AND c.id = i.customer_id
                 WHERE i.tenant_id = ? ORDER BY i.created_at DESC LIMIT 200""").param(c.tenantId()).query().listOfRows();
     }
 
