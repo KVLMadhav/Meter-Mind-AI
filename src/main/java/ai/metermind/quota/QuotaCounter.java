@@ -25,9 +25,13 @@ class QuotaCounter {
             local used = tonumber(redis.call('hget', KEYS[1], 'used'))
             local limit = tonumber(redis.call('hget', KEYS[1], 'limit'))
             if not used or not limit then return -2 end
-            if redis.call('hexists', KEYS[1], ARGV[1]) == 1 then return limit - used end
             local q = tonumber(ARGV[2])
-            if used + q > limit then return -1 end
+            -- A leftover hold from a request that timed out: count this request's quantity instead.
+            local old = tonumber(redis.call('hget', KEYS[1], ARGV[1]) or '0')
+            if used - old + q > limit then return -1 end
+            used = used - old
+            redis.call('hset', KEYS[1], 'used', used)
+            redis.call('hdel', KEYS[1], ARGV[1])
             redis.call('hset', KEYS[1], ARGV[1], q)
             redis.call('hincrby', KEYS[1], 'used', q)
             return limit - used - q

@@ -18,6 +18,7 @@ Responses: 429 `QUOTA_EXCEEDED`, 503 `QUOTA_UNAVAILABLE`, 409 conflict.
 | Redis down during reserve | transaction rolls back, 503 | retry |
 | Redis holds, PostgreSQL commit fails | counter too high | rebuild |
 | Release or expiry committed, Redis update fails | counter too high | rebuild |
+| Redis times out but runs the command later | counter too high (seen in testing) | rebuild |
 | Counter lost (restart) | 503 until rebuilt | `POST /api/quotas/rebuild` |
 
 ## What the guarantee does not cover
