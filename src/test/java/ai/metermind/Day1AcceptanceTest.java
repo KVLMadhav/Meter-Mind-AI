@@ -25,7 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Real HTTP against a real PostgreSQL. Point DB_URL at a scratch database. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"metermind.seed-demo=true", "metermind.demo-password=test-only-password"})
+        properties = {"spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/metermind_test}",
+        "metermind.seed-demo=true", "metermind.demo-password=test-only-password"})
 @ExtendWith(OutputCaptureExtension.class)
 class Day1AcceptanceTest {
     private static final String PASSWORD = "test-only-password";

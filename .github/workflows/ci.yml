@@ -13,10 +13,13 @@ jobs:
         options: --health-cmd "pg_isready -U metermind" --health-interval 5s --health-retries 10
     env:
       PGPASSWORD: local-dev-only
+      TEST_DB_URL: jdbc:postgresql://localhost:5432/metermind_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21", cache: maven }
+      - name: Create scratch test database
+        run: createdb -h localhost -U metermind metermind_test
       - name: Build and test
         run: mvn -B verify
       - name: Restart does not change applied migrations
