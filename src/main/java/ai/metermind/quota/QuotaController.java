@@ -54,21 +54,21 @@ class QuotaController {
 
     @PostMapping("/reservations")
     @PreAuthorize(Roles.INGEST)
-    QuotaService.Reservation reserve(@AuthenticationPrincipal Caller c, @Valid @RequestBody Reserve r) {
+    QuotaService.Decision reserve(@AuthenticationPrincipal Caller c, @Valid @RequestBody Reserve r) {
         return quotas.reserve(scope(c, r.customerId(), r.metricId()), r.reservationId(), r.quantity(),
                 r.ttlSeconds() == null ? 300 : r.ttlSeconds());
     }
 
     @PostMapping("/reservations/{reservationId}/commit")
     @PreAuthorize(Roles.INGEST)
-    QuotaService.Reservation commit(@AuthenticationPrincipal Caller c, @PathVariable String reservationId,
+    QuotaService.Decision commit(@AuthenticationPrincipal Caller c, @PathVariable String reservationId,
             @RequestBody(required = false) Commit r) {
         return quotas.commit(c.tenantId(), reservationId, r == null ? null : r.occurredAt());
     }
 
     @PostMapping("/reservations/{reservationId}/release")
     @PreAuthorize(Roles.INGEST)
-    QuotaService.Reservation release(@AuthenticationPrincipal Caller c, @PathVariable String reservationId) {
+    QuotaService.Decision release(@AuthenticationPrincipal Caller c, @PathVariable String reservationId) {
         return quotas.release(c.tenantId(), reservationId);
     }
 }

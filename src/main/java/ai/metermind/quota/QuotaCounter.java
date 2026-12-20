@@ -51,6 +51,14 @@ class QuotaCounter {
             return 1
             """, Long.class);
 
+    // Usage submitted directly (not through a reservation) still uses up budget. Only touches an existing counter:
+    // when there is no counter, the next rebuild reads that usage from the ledger anyway.
+    private static final DefaultRedisScript<Long> ADD_COMMITTED = new DefaultRedisScript<>("""
+            if redis.call('exists', KEYS[1]) == 0 then return 0 end
+            redis.call('hincrby', KEYS[1], 'used', tonumber(ARGV[1]))
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
 
     QuotaCounter(StringRedisTemplate redis) { this.redis = redis; }
@@ -61,6 +69,10 @@ class QuotaCounter {
 
     void release(Scope scope, String reservationId) {
         redis.execute(RELEASE, List.of(scope.key()), "h:" + reservationId);
+    }
+
+    void addCommitted(Scope scope, long quantity) {
+        redis.execute(ADD_COMMITTED, List.of(scope.key()), Long.toString(quantity));
     }
 
     void replace(Scope scope, long limit, long committed, Map<String, Long> holds) {

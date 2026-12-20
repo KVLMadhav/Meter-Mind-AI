@@ -44,6 +44,19 @@ jobs:
           }
           start; before=$(q); start; after=$(q)
           test -n "$before" && test "$before" = "$after"
+      - name: Redis outage drill (really stops and starts the Redis container)
+        env:
+          METERMIND_SEED_DEMO: "true"
+          METERMIND_DEMO_PASSWORD: ci-only-demo-password
+        run: |
+          redis=$(docker ps -q --filter "ancestor=redis:7")
+          java -jar target/metermind-0.1.0.jar > drill-app.log 2>&1 &
+          pid=$!
+          for i in $(seq 60); do curl -sf localhost:8080/actuator/health && break; sleep 1; done
+          REDIS_STOP="docker stop $redis" \
+          REDIS_START="docker start $redis && until docker exec $redis redis-cli ping; do sleep 1; done" \
+            python3 scripts/redis-outage-drill.py || { tail -80 drill-app.log; exit 1; }
+          kill $pid
 
   web:
     runs-on: ubuntu-latest

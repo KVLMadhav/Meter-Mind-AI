@@ -26,7 +26,7 @@ The end-to-end demo (`scripts/demo.py`, run on every CI build) tells the story:
 | Tenancy and auth | Tenants, memberships, opaque random access and refresh tokens (stored as SHA-256 hashes), roles `TENANT_ADMIN`, `BILLING_MANAGER`, `DEVELOPER`, `VIEWER`, plus scoped ingestion API keys |
 | Catalog | Customers, metrics, versioned plans with graduated pricing tiers, subscriptions, price quotes |
 | Usage pipeline | Idempotent ingestion, transactional outbox, Kafka relay, deduplicating aggregator, processing status and replay |
-| Quotas | Redis-backed reservations (`HELD` then `COMMITTED`, `RELEASED` or `EXPIRED`), rebuild from PostgreSQL after a Redis restart |
+| Quotas | Redis-backed reservations (`HELD` then `COMMITTED`, `RELEASED` or `EXPIRED`); direct usage also uses up budget; a recovery queue fails closed and rebuilds the counter from PostgreSQL after a Redis outage |
 | Invoicing | Draft, reconcile, `BLOCKED` / `READY_TO_FINALIZE`, repair with preview, adjustments, finalize (checks rerun at finalize time) |
 | Webhooks | Signed delivery, delivery log, outbound URL guard |
 | AI explanations | Read-only Python service, strict request schema, citations must point to supplied evidence; off by default |
@@ -97,7 +97,7 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 
 | Check | Status |
 |---|---|
-| Java tests on real PostgreSQL, Redis, Kafka; migration restart check | PASS (CI) |
+| Java tests on real PostgreSQL, Redis, Kafka; migration restart check; real Redis stop/start drill | PASS (CI) |
 | Web typecheck, 2 unit tests, build | PASS (CI) |
 | AI service and receiver, 7 tests | PASS (CI) |
 | Compose demo: 12,000 units to INR 1,040.00, block, repair, finalize, signed webhook | PASS (CI) |
@@ -107,7 +107,7 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 
 ## Limitations
 
-- Quotas apply to the reservation workflow only; direct usage submission is not limited.
+- Direct usage is never refused (it already happened), so it can push consumption past a quota; it does use up budget for later reservations.
 - A Redis instance restoring stale data could allow over-reservation.
 - No HTTPS, login rate limiting or user management. Demo accounts only; local use.
 - Webhook secrets are stored in clear text; DNS rebinding is not fully prevented.
@@ -119,7 +119,7 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 
 - Port in use: free 3000, 5432, 6379, 8080 or 9092.
 - `docker compose logs app --tail 100` shows startup errors.
-- `503 QUOTA_UNAVAILABLE` after restarting Redis is intended: call `POST /api/quotas/rebuild`.
+- `503 QUOTA_UNAVAILABLE` after restarting Redis is intended. The counter is rebuilt from PostgreSQL within a few seconds; `POST /api/quotas/rebuild` does it at once.
 
 ## Read next
 
