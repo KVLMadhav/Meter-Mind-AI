@@ -64,6 +64,14 @@ public class UsageService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TIMESTAMP_OUT_OF_RANGE",
                     "occurredAt must be within the last 120 days and not in the future");
         }
+        // A metric that was switched off accepts no new usage. A metric we cannot see (missing, or another
+        // tenant's) falls through to the subscription check below and gets the same answer as "no subscription".
+        Boolean active = db.sql("SELECT active FROM metric_definitions WHERE tenant_id = ? AND id = ?")
+                .params(tenantId, cmd.metricId()).query(Boolean.class).optional().orElse(null);
+        if (Boolean.FALSE.equals(active)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "METRIC_INACTIVE",
+                    "This metric is no longer active");
+        }
         UUID subscription = db.sql("""
                 SELECT s.id FROM subscriptions s JOIN metric_definitions m ON m.tenant_id = s.tenant_id AND m.id = s.metric_id
                 WHERE s.tenant_id = ? AND s.customer_id = ? AND s.metric_id = ? AND m.active

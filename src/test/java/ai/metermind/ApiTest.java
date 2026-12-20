@@ -89,9 +89,15 @@ abstract class ApiTest {
     }
 
     Reply call(String method, String path, String token, String body) throws Exception {
+        return call(method, path, token, body, null);
+    }
+
+    /** Same as call(), but sends our own X-Correlation-ID so a test can check how it is used. */
+    Reply call(String method, String path, String token, String body, String correlationId) throws Exception {
         var request = HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         if (token != null) request.header("Authorization", "Bearer " + token);
+        if (correlationId != null) request.header("X-Correlation-ID", correlationId);
         var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         JsonNode node = response.body().isEmpty() ? null : json.readTree(response.body());
         return new Reply(response.statusCode(), node, response.headers().firstValue("X-Correlation-ID").orElse(null));
