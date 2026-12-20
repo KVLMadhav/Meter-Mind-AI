@@ -112,4 +112,83 @@ class Day3AggregationTest extends ApiTest {
         var seen = call("GET", "/api/aggregates", token("globex", "admin@globex.test"), null);
         assertThat(seen.body().toString()).doesNotContain(f.customerId());
     }
+
+    @Test
+    void periodIsNotReadyWhileAnEventIsStillWaiting() throws Exception {
+        var f = fixture();
+        String event = "p-" + UUID.randomUUID();
+        String where = " WHERE usage_event_id = (SELECT id FROM usage_events WHERE event_id = ?)";
+        // Park the outbox row an hour in the future so the relay leaves it alone for now.
+        db.sql("CREATE OR REPLACE FUNCTION test_park_p() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                + "IF NEW.payload LIKE '%\"externalEventId\":\"p-%' THEN NEW.next_attempt_at := now() + interval '1 hour'; END IF; "
+                + "RETURN NEW; END $$").update();
+        db.sql("CREATE TRIGGER test_park_p BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION test_park_p()").update();
+        try {
+            submit(f, event, 9);
+        } finally {
+            db.sql("DROP TRIGGER test_park_p ON outbox_events").update();
+        }
+        String path = "/api/processing/period?customerId=" + f.customerId() + "&metricId=" + f.metricId()
+                + "&periodStart=" + f.period().toLocalDate();
+        var waiting = call("GET", path, f.token(), null).body();
+        assertThat(waiting.path("ready").asBoolean()).isFalse();
+        assertThat(waiting.path("waiting").asLong()).isEqualTo(1);
+        assertThat(waiting.path("ledgerQuantity").asLong()).isEqualTo(9);
+        assertThat(waiting.path("aggregateQuantity").asLong()).isZero();
+
+        // Release the row; once the aggregate catches up, the period becomes ready.
+        db.sql("UPDATE outbox_events SET next_attempt_at = now()" + where).param(event).update();
+        await("period ready", () -> {
+            try {
+                return call("GET", path, f.token(), null).body().path("ready").asBoolean();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(call("GET", path, f.token(), null).body().path("aggregateQuantity").asLong()).isEqualTo(9);
+        assertThat(call("GET", path, token("globex", "admin@globex.test"), null).body().path("events").asLong()).isZero();
+    }
+
+    @Test
+    void twoRelaysRunningTogetherClaimEachRowOnce() throws Exception {
+        var f = fixture();
+        String prefix = "two-" + UUID.randomUUID().toString().substring(0, 8) + "-";
+        db.sql("CREATE OR REPLACE FUNCTION test_park_two() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                + "IF NEW.payload LIKE '%\"externalEventId\":\"two-%' THEN NEW.next_attempt_at := now() + interval '1 hour'; END IF; "
+                + "RETURN NEW; END $$").update();
+        db.sql("CREATE TRIGGER test_park_two BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION test_park_two()").update();
+        try {
+            for (int i = 1; i <= 30; i++) submit(f, prefix + i, i);
+        } finally {
+            db.sql("DROP TRIGGER test_park_two ON outbox_events").update();
+        }
+        String mine = " FROM outbox_events o JOIN usage_events u ON u.id = o.usage_event_id WHERE u.event_id LIKE ?";
+        db.sql("UPDATE outbox_events SET next_attempt_at = now() "
+                + "WHERE usage_event_id IN (SELECT id FROM usage_events WHERE event_id LIKE ?)")
+                .param(prefix + "%").update();
+
+        // Two more relays next to the application's own one, like three instances of the service.
+        var first = new OutboxRelay(db, kafka, new SimpleMeterRegistry(), "metermind.usage.test");
+        var second = new OutboxRelay(db, kafka, new SimpleMeterRegistry(), "metermind.usage.test");
+        var a = java.util.concurrent.CompletableFuture.runAsync(() -> { for (int i = 0; i < 3; i++) first.runOnce(); });
+        var b = java.util.concurrent.CompletableFuture.runAsync(() -> { for (int i = 0; i < 3; i++) second.runOnce(); });
+        a.join();
+        b.join();
+
+        await("all published", () -> count("SELECT count(*)" + mine + " AND o.status = 'PUBLISHED'", prefix + "%") == 30);
+        // A row claimed twice would show 2 attempts.
+        assertThat(count("SELECT max(o.attempts)" + mine, prefix + "%")).isEqualTo(1);
+        await("aggregate 465", () -> total(f) == 465);   // 1 + 2 + ... + 30
+    }
+
+    @Test
+    void operationalMetricsAreExposed() throws Exception {
+        var response = http.send(java.net.http.HttpRequest.newBuilder(uri("/actuator/prometheus")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("metermind_outbox_pending", "metermind_outbox_oldest_pending_seconds",
+                "metermind_outbox_dead", "metermind_processing_lag_seconds", "metermind_processing_unprocessed");
+        // No tenant or customer IDs as labels.
+        assertThat(response.body()).doesNotContain("tenant_id=", "customer_id=");
+    }
 }

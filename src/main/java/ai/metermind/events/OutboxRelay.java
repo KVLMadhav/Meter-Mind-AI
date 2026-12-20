@@ -43,6 +43,11 @@ public class OutboxRelay {
         Gauge.builder("metermind.processing.unprocessed", this, r -> r.number(
                 "SELECT count(*) FROM usage_events u WHERE NOT EXISTS (SELECT 1 FROM processed_events p WHERE p.usage_event_id = u.id)"))
                 .register(metrics);
+        // Processing lag: how long the oldest accepted usage event has been waiting to reach the aggregate.
+        Gauge.builder("metermind.processing.lag.seconds", this, r -> r.number("""
+                SELECT coalesce(extract(epoch FROM now() - min(u.received_at)), 0) FROM usage_events u
+                WHERE NOT u.late AND NOT EXISTS (SELECT 1 FROM processed_events p WHERE p.usage_event_id = u.id)"""))
+                .register(metrics);
     }
 
     private double number(String sql) {
