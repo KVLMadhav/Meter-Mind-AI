@@ -25,11 +25,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class InvoiceService {
     public record Invoice(UUID id, UUID customerId, UUID metricId, UUID subscriptionId, UUID planVersionId,
             LocalDate periodStart, Instant cutoff, String kind, UUID adjustsInvoiceId, String state, int revision,
-            String currency, long quantity, BigDecimal total, Long reconciledAggregateRevision, Instant finalizedAt) {}
+            String currency, long quantity, BigDecimal total, Long reconciledAggregateRevision, Instant finalizedAt,
+            String unit, Integer rateScale, Integer moneyScale, String roundingMode, String roundingPoint,
+            BigDecimal taxTotal, Long sourceAggregateRevision, Long ledgerEventCount, Instant ledgerCheckpoint) {}
     public record Finding(String check, String severity, String outcome, String expected, String actual,
             String difference, String evidence) {}
     public record Run(UUID id, String outcome, long aggregateRevision, List<Finding> findings) {}
     private record Aggregate(long quantity, long revision) {}
+    /** A checkpoint of the append-only ledger: how many eligible events, and when the newest one was received. */
+    private record LedgerCheckpoint(long quantity, long events, Instant lastReceivedAt) {}
+
+    /** Where rounding happens. Tier subtotals stay exact; only the invoice total is rounded. */
+    static final String ROUNDING_POINT = "INVOICE_TOTAL";
 
     private final JdbcClient db;
     private final TransactionTemplate tx;
@@ -84,15 +91,24 @@ public class InvoiceService {
                 UPDATE billing_periods SET status = 'CLOSED', cutoff = now() WHERE tenant_id = ? AND customer_id = ?
                 AND metric_id = ? AND period_start = ?""").params(scope).update();
 
+        // Everything below is read from immutable evidence at the cutoff, so the same inputs always give the same draft.
         UUID planVersion = (UUID) subscription.get("plan_version_id");
-        var quote = Pricing.price(catalog.tiers(tenantId, planVersion), ledger(tenantId, customerId, metricId, period, false));
+        var ledger = checkpoint(tenantId, customerId, metricId, period);
+        var quote = Pricing.price(catalog.tiers(tenantId, planVersion), ledger.quantity());
+        String unit = db.sql("SELECT unit FROM metric_definitions WHERE tenant_id = ? AND id = ?")
+                .params(tenantId, metricId).query(String.class).single();
+        long aggregateRevision = aggregate(tenantId, customerId, metricId, period).revision();
         UUID id = UUID.randomUUID();
         db.sql("""
                 INSERT INTO invoices (id, tenant_id, customer_id, metric_id, subscription_id, plan_version_id,
-                    period_start, cutoff, kind, state, currency, quantity, total)
-                VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'ORIGINAL', 'DRAFT', ?, ?, ?)""")
+                    period_start, cutoff, kind, state, currency, quantity, total,
+                    unit, rate_scale, money_scale, rounding_mode, rounding_point, tax_total,
+                    source_aggregate_revision, ledger_event_count, ledger_checkpoint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'ORIGINAL', 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""")
                 .params(id, tenantId, customerId, metricId, subscription.get("id"), planVersion, period,
-                        subscription.get("currency"), quote.quantity(), quote.total())
+                        subscription.get("currency"), quote.quantity(), quote.total(),
+                        unit, Pricing.RATE_SCALE, Pricing.MONEY_SCALE, Pricing.ROUNDING.name(), ROUNDING_POINT,
+                        aggregateRevision, ledger.events(), Periods.ts(ledger.lastReceivedAt()))
                 .update();
         for (int i = 0; i < quote.lines().size(); i++) {
             var l = quote.lines().get(i);
@@ -109,13 +125,17 @@ public class InvoiceService {
         }
         db.sql("UPDATE invoices SET state = 'RECONCILING' WHERE id = ?").param(invoiceId).update();
         var aggregate = aggregate(invoice);
+        var ledger = checkpoint(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart());
         var findings = check(tenantId, invoice, aggregate);
         boolean blocked = blocked(findings);
         UUID run = UUID.randomUUID();
+        // The run remembers exactly which evidence it saw. If any of it changes, this result is stale.
         db.sql("""
-                INSERT INTO reconciliation_runs (id, invoice_id, invoice_revision, aggregate_revision, outcome, run_by)
-                VALUES (?, ?, ?, ?, ?, ?)""")
-                .params(run, invoiceId, invoice.revision(), aggregate.revision(), blocked ? "BLOCKED" : "PASS", userId)
+                INSERT INTO reconciliation_runs (id, invoice_id, invoice_revision, aggregate_revision, outcome, run_by,
+                    ledger_event_count, ledger_checkpoint, plan_version_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(run, invoiceId, invoice.revision(), aggregate.revision(), blocked ? "BLOCKED" : "PASS", userId,
+                        ledger.events(), Periods.ts(ledger.lastReceivedAt()), invoice.planVersionId())
                 .update();
         for (var f : findings) {
             db.sql("""
@@ -141,7 +161,7 @@ public class InvoiceService {
                         "A passing reconciliation is required");
             }
             var aggregate = aggregate(invoice);
-            if (aggregate.revision() != invoice.reconciledAggregateRevision() || blocked(check(tenantId, invoice, aggregate))) {
+            if (stale(tenantId, invoice, aggregate) || blocked(check(tenantId, invoice, aggregate))) {
                 db.sql("UPDATE invoices SET state = 'DRAFT' WHERE id = ?").param(invoiceId).update();
                 return null; // commit the downgrade, then report it
             }
@@ -183,9 +203,10 @@ public class InvoiceService {
                 .param(invoiceId).update();
         db.sql("""
                 INSERT INTO aggregate_repairs (id, invoice_id, requested_by, reason, before_quantity, after_quantity,
-                    before_revision, after_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                    before_revision, after_revision, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(UUID.randomUUID(), invoiceId, userId, reason, before.quantity(), after.quantity(),
-                        before.revision(), after.revision()).update();
+                        before.revision(), after.revision(),
+                        before.quantity() == after.quantity() ? "NO_CHANGE" : "APPLIED").update();
         return Map.of("before", before.quantity(), "after", after.quantity(), "revision", after.revision());
     }
 
@@ -203,14 +224,25 @@ public class InvoiceService {
         if (all == billedQuantity) throw error(HttpStatus.CONFLICT, "NOTHING_TO_ADJUST", "No unbilled late usage");
         var amount = Pricing.price(catalog.tiers(tenantId, original.planVersionId()), all).total()
                 .subtract((BigDecimal) billed.get("t"));
+        // The adjustment keeps the same calculation snapshot as the original. Its ledger checkpoint counts
+        // every event of the month, late ones included, because that is what it bills against.
+        var everything = db.sql("""
+                SELECT count(*), max(received_at) FROM usage_events
+                WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ?""")
+                .params(tenantId, original.customerId(), original.metricId(), original.periodStart())
+                .query((rs, n) -> new LedgerCheckpoint(all, rs.getLong(1), instant(rs.getTimestamp(2)))).single();
         UUID id = UUID.randomUUID();
         db.sql("""
                 INSERT INTO invoices (id, tenant_id, customer_id, metric_id, subscription_id, plan_version_id,
-                    period_start, cutoff, kind, adjusts_invoice_id, state, currency, quantity, total)
-                VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'ADJUSTMENT', ?, 'DRAFT', ?, ?, ?)""")
+                    period_start, cutoff, kind, adjusts_invoice_id, state, currency, quantity, total,
+                    unit, rate_scale, money_scale, rounding_mode, rounding_point, tax_total,
+                    source_aggregate_revision, ledger_event_count, ledger_checkpoint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'ADJUSTMENT', ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""")
                 .params(id, tenantId, original.customerId(), original.metricId(), original.subscriptionId(),
                         original.planVersionId(), original.periodStart(), invoiceId, original.currency(),
-                        all - billedQuantity, amount).update();
+                        all - billedQuantity, amount, original.unit(), Pricing.RATE_SCALE, Pricing.MONEY_SCALE,
+                        Pricing.ROUNDING.name(), ROUNDING_POINT, aggregate(original).revision(),
+                        everything.events(), Periods.ts(everything.lastReceivedAt())).update();
         line(id, 0, billedQuantity + 1, all, all - billedQuantity, null, amount);
         db.sql("UPDATE invoices SET state = 'FINALIZED', finalized_at = now() WHERE id = ?").param(id).update();
         events.publishEvent(new InvoiceFinalized(tenantId, id, "ADJUSTMENT", original.currency(), amount));
@@ -226,7 +258,11 @@ public class InvoiceService {
                         rs.getObject("adjusts_invoice_id", UUID.class), rs.getString("state"), rs.getInt("revision"),
                         rs.getString("currency"), rs.getLong("quantity"), rs.getBigDecimal("total"),
                         rs.getObject("reconciled_aggregate_revision", Long.class),
-                        rs.getTimestamp("finalized_at") == null ? null : rs.getTimestamp("finalized_at").toInstant()))
+                        instant(rs.getTimestamp("finalized_at")), rs.getString("unit"),
+                        rs.getObject("rate_scale", Integer.class), rs.getObject("money_scale", Integer.class),
+                        rs.getString("rounding_mode"), rs.getString("rounding_point"), rs.getBigDecimal("tax_total"),
+                        rs.getObject("source_aggregate_revision", Long.class),
+                        rs.getObject("ledger_event_count", Long.class), instant(rs.getTimestamp("ledger_checkpoint"))))
                 .optional().orElseThrow(() -> error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Invoice not found"));
     }
 
@@ -248,34 +284,98 @@ public class InvoiceService {
                     (SELECT id FROM reconciliation_runs WHERE invoice_id = ? ORDER BY at DESC LIMIT 1)
                 ORDER BY f.check_name""").param(id).query().listOfRows());
         out.put("repairs", db.sql("""
-                SELECT reason, before_quantity AS "before", after_quantity AS "after", at FROM aggregate_repairs
-                WHERE invoice_id = ? ORDER BY at""").param(id).query().listOfRows());
+                SELECT r.reason, u.email AS "requestedBy", r.before_quantity AS "before", r.after_quantity AS "after",
+                       r.before_revision AS "beforeRevision", r.after_revision AS "afterRevision", r.result, r.at
+                FROM aggregate_repairs r JOIN users u ON u.id = r.requested_by
+                WHERE r.invoice_id = ? ORDER BY r.at""").param(id).query().listOfRows());
         return out;
     }
 
+    /**
+     * The Revenue Integrity Guard. Each check compares two independent records of the same customer, metric and
+     * month at the same cutoff. A BLOCK check that fails stops finalization.
+     */
     private List<Finding> check(UUID tenantId, Invoice invoice, Aggregate aggregate) {
         long ledger = ledger(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart(), false);
         var findings = new ArrayList<Finding>();
+
+        // 1. The fast running total must match the raw usage it was built from.
         findings.add(compare("LEDGER_VS_AGGREGATE", ledger, aggregate.quantity(), "aggregate revision " + aggregate.revision()));
+
+        // 2. The invoice must bill exactly the usage in the ledger.
         findings.add(compare("LEDGER_VS_INVOICE_QUANTITY", ledger, invoice.quantity(), "invoice revision " + invoice.revision()));
-        var expected = Pricing.price(catalog.tiers(tenantId, invoice.planVersionId()), ledger).total();
-        findings.add(new Finding("PRICE_RECALCULATION", "BLOCK", expected.compareTo(invoice.total()) == 0 ? "PASS" : "FAIL",
-                expected.toPlainString(), invoice.total().toPlainString(), invoice.total().subtract(expected).toPlainString(),
-                "plan version " + invoice.planVersionId()));
+
+        // 3. Pricing the ledger again with the same plan version must give the same total ...
+        var expected = Pricing.price(catalog.tiers(tenantId, invoice.planVersionId()), ledger);
+        findings.add(new Finding("PRICE_RECALCULATION", "BLOCK", expected.total().compareTo(invoice.total()) == 0 ? "PASS" : "FAIL",
+                expected.total().toPlainString(), invoice.total().toPlainString(),
+                invoice.total().subtract(expected.total()).toPlainString(), "plan version " + invoice.planVersionId()));
+
+        // 4. ... and the same tier lines, so the bill shows the same working.
+        String expectedLines = describe(expected.lines().stream()
+                .map(l -> List.<Object>of(l.fromUnit(), l.quantity(), l.subtotal())).toList());
+        String storedLines = describe(db.sql("""
+                SELECT from_unit, quantity, subtotal FROM invoice_lines WHERE invoice_id = ? ORDER BY ordinal""")
+                .param(invoice.id())
+                .query((rs, n) -> List.<Object>of(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3))).list());
+        findings.add(new Finding("LINE_RECALCULATION", "BLOCK", expectedLines.equals(storedLines) ? "PASS" : "FAIL",
+                expectedLines, storedLines, expectedLines.equals(storedLines) ? "none" : "tier lines differ",
+                "invoice_lines of invoice " + invoice.id()));
+
+        // 5. Durable quota evidence: every reservation committed in this month must appear in the ledger once,
+        //    and the ledger must hold no reservation usage without a committed reservation.
         var quota = db.sql("""
-                SELECT count(*) AS n, coalesce(sum(r.quantity), 0) AS held, coalesce(sum(u.quantity), 0) AS used
-                FROM reservations r JOIN usage_events u ON u.tenant_id = r.tenant_id AND u.id = r.usage_event_id
-                WHERE r.tenant_id = ? AND r.customer_id = ? AND r.metric_id = ? AND u.period_start = ? AND NOT u.late""")
-                .params(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart()).query().singleRow();
-        if (((Number) quota.get("n")).longValue() == 0) {
-            findings.add(new Finding("QUOTA_SETTLEMENT", "BLOCK", "NOT_COMPARABLE", null, null, null, "no committed reservations"));
+                SELECT (SELECT coalesce(sum(quantity), 0) FROM reservations
+                        WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ? AND state = 'COMMITTED')
+                           AS committed,
+                       (SELECT coalesce(sum(quantity), 0) FROM usage_events
+                        WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ? AND event_id LIKE 'rsv:%')
+                           AS recorded""")
+                .params(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart(),
+                        tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart())
+                .query().singleRow();
+        long committed = ((Number) quota.get("committed")).longValue();
+        long recorded = ((Number) quota.get("recorded")).longValue();
+        if (committed == 0 && recorded == 0) {
+            findings.add(new Finding("QUOTA_SETTLEMENT", "BLOCK", "NOT_COMPARABLE", null, null, null,
+                    "no reservations were committed in this month, so there is nothing to compare"));
         } else {
-            findings.add(compare("QUOTA_SETTLEMENT", ((Number) quota.get("held")).longValue(),
-                    ((Number) quota.get("used")).longValue(), "committed reservations"));
+            findings.add(compare("QUOTA_SETTLEMENT", committed, recorded,
+                    "committed reservations vs reservation usage (rsv:) in the ledger"));
         }
+
+        // 6. The live Redis number answers a different question (this month, right now, including holds).
         findings.add(new Finding("LIVE_REDIS_COUNTER", "INFO", "NOT_COMPARABLE", null, null, null,
-                "the counter covers reservations only and has no cutoff"));
+                "the live counter covers only the current month, includes held reservations and has no cutoff"));
         return findings;
+    }
+
+    /**
+     * A passing run is stale when anything it checked has changed since: the aggregate revision, the invoice
+     * revision, the plan version, or the eligible ledger (new events or a different newest event).
+     */
+    private boolean stale(UUID tenantId, Invoice invoice, Aggregate aggregate) {
+        var run = db.sql("""
+                SELECT invoice_revision, aggregate_revision, ledger_event_count, ledger_checkpoint, plan_version_id
+                FROM reconciliation_runs WHERE invoice_id = ? ORDER BY at DESC LIMIT 1""")
+                .param(invoice.id()).query().listOfRows().stream().findFirst().orElse(null);
+        if (run == null || invoice.reconciledAggregateRevision() == null) return true;
+        var ledger = checkpoint(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart());
+        return ((Number) run.get("invoice_revision")).intValue() != invoice.revision()
+                || ((Number) run.get("aggregate_revision")).longValue() != aggregate.revision()
+                || aggregate.revision() != invoice.reconciledAggregateRevision()
+                || !java.util.Objects.equals(run.get("plan_version_id"), invoice.planVersionId())
+                || run.get("ledger_event_count") == null
+                || ((Number) run.get("ledger_event_count")).longValue() != ledger.events()
+                || !java.util.Objects.equals(instant((java.sql.Timestamp) run.get("ledger_checkpoint")), ledger.lastReceivedAt());
+    }
+
+    private static String describe(List<List<Object>> lines) {
+        // Compare numbers by value, so 900.000000 and 900 count as the same.
+        return lines.stream().map(l -> l.stream()
+                        .map(v -> v instanceof BigDecimal b ? b.stripTrailingZeros().toPlainString() : String.valueOf(v))
+                        .toList().toString())
+                .toList().toString();
     }
 
     private static Finding compare(String name, long expected, long actual, String evidence) {
@@ -285,6 +385,27 @@ public class InvoiceService {
 
     private static boolean blocked(List<Finding> findings) {
         return findings.stream().anyMatch(f -> f.severity().equals("BLOCK") && f.outcome().equals("FAIL"));
+    }
+
+    private Aggregate aggregate(UUID tenantId, UUID customerId, UUID metricId, LocalDate period) {
+        return db.sql("""
+                SELECT quantity, revision FROM usage_aggregates
+                WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ?""")
+                .params(tenantId, customerId, metricId, period)
+                .query((rs, n) -> new Aggregate(rs.getLong(1), rs.getLong(2))).optional().orElse(new Aggregate(0, 0));
+    }
+
+    private LedgerCheckpoint checkpoint(UUID tenantId, UUID customerId, UUID metricId, LocalDate period) {
+        return db.sql("""
+                SELECT coalesce(sum(quantity), 0), count(*), max(received_at) FROM usage_events
+                WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ? AND NOT late""")
+                .params(tenantId, customerId, metricId, period)
+                .query((rs, n) -> new LedgerCheckpoint(rs.getLong(1), rs.getLong(2), instant(rs.getTimestamp(3))))
+                .single();
+    }
+
+    private static Instant instant(java.sql.Timestamp t) {
+        return t == null ? null : t.toInstant();
     }
 
     private Aggregate aggregate(Invoice i) {
