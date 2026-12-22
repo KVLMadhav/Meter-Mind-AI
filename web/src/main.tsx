@@ -43,7 +43,9 @@ function Processing() {
   const { data, error } = useData<Row>('/processing');
   return (
     <>
-      <section><h2>Processing freshness</h2>{error ? <p className="error">{error}</p> : data ? <Table rows={[data]} /> : <p>Loading…</p>}</section>
+      <section><h2>Processing freshness</h2>
+        <p className="muted">Usage accepted but not yet in the aggregate. oldestWaitingSeconds is how long the oldest one has waited.</p>
+        {error ? <p className="error">{error}</p> : data ? <Table rows={[data]} /> : <p>Loading…</p>}</section>
       <List path="/aggregates" title="Aggregates" />
     </>
   );
@@ -100,8 +102,12 @@ function InvoiceDetail({ id, role, back }: { id: string; role: string; back: () 
     <section>
       <button onClick={back}>Back</button>
       <h2>Invoice <span className={`badge ${inv.state}`}>{inv.state}</span></h2>
-      <p><b>{inv.currency} {Number(inv.total).toFixed(2)}</b> for {inv.quantity} units. Period starting {inv.periodStart}.
+      <p><b>{inv.currency} {Number(inv.total).toFixed(2)}</b> for {inv.quantity} {inv.unit ?? 'units'}. Period starting {inv.periodStart}.
         Cutoff {inv.cutoff}. Kind {inv.kind}. Draft revision {inv.revision}, source revision {data.comparison.sourceRevision}.</p>
+      {inv.roundingMode && <p className="muted">Rounded {inv.roundingMode} to {inv.moneyScale} decimals at {inv.roundingPoint}.
+        Tax {inv.currency} {Number(inv.taxTotal).toFixed(2)}. Built from {inv.ledgerEventCount} usage events
+        (newest received {inv.ledgerCheckpoint}) and aggregate revision {inv.sourceAggregateRevision}.
+        {inv.finalizedAt ? ` Finalized ${inv.finalizedAt}.` : ''}</p>}
       <h3>Ledger vs aggregate vs invoice</h3>
       <Table rows={[{ ledger: data.comparison.ledger, aggregate: data.comparison.aggregate, invoice: data.comparison.invoice }]} />
       <h3>Tier breakdown</h3>
@@ -125,7 +131,7 @@ function InvoiceDetail({ id, role, back }: { id: string; role: string; back: () 
   );
 }
 
-const TABS = ['Invoices', 'Customers', 'Plans', 'Subscriptions', 'Usage', 'Processing', 'Quota'] as const;
+const TABS = ['Invoices', 'Customers', 'Plans', 'Subscriptions', 'Usage', 'Processing', 'Quota', 'Webhooks'] as const;
 
 function App() {
   const [me, setMe] = useState<Row>();
@@ -162,7 +168,7 @@ function App() {
     <main>
       <header><h1>MeterMind</h1><span>{me.tenant} · {me.email} · {me.role}</span>
         <button onClick={() => logout().finally(() => { setMe(undefined); setInvoice(undefined); })}>Sign out</button></header>
-      <nav>{TABS.map(t => <button key={t} aria-current={t === tab} onClick={() => { setTab(t); setInvoice(undefined); }}>{t}</button>)}</nav>
+      <nav>{TABS.filter(t => t !== 'Webhooks' || canBill(me.role)).map(t => <button key={t} aria-current={t === tab} onClick={() => { setTab(t); setInvoice(undefined); }}>{t}</button>)}</nav>
       {tab === 'Invoices' && (invoice ? <InvoiceDetail id={invoice} role={me.role} back={() => setInvoice(undefined)} />
         : <List path="/invoices" title="Invoices" onPick={r => setInvoice(r.id)} />)}
       {tab === 'Customers' && <List path="/customers" title="Customers" />}
@@ -171,6 +177,7 @@ function App() {
       {tab === 'Usage' && <List path="/usage-events" title="Usage history" />}
       {tab === 'Processing' && <Processing />}
       {tab === 'Quota' && <Quota />}
+      {tab === 'Webhooks' && canBill(me.role) && <List path="/webhooks/deliveries" title="Webhook deliveries" />}
     </main>
   );
 }

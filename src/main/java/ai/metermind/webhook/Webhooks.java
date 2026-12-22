@@ -40,7 +40,8 @@ public class Webhooks {
 
     record NewTarget(@NotBlank @Size(max = 500) String url) {}
     record Target(UUID id, String url, String signingSecret) {}
-    private record Due(UUID id, String url, String secret, String type, String payload, int attempts) {}
+    private record Due(UUID id, String url, String secret, String type, String payload, int attempts,
+            String correlationId) {}
 
     private final JdbcClient db;
     private final ObjectMapper json;
@@ -58,6 +59,15 @@ public class Webhooks {
         this.metrics = metrics;
         this.allowPrivate = allowPrivate;
         this.backoffSeconds = backoffSeconds;
+        // How much webhook work is waiting or has given up. No tenant or target IDs as labels.
+        io.micrometer.core.instrument.Gauge.builder("metermind.webhook.pending", this,
+                w -> w.number("SELECT count(*) FROM webhook_deliveries WHERE status = 'PENDING'")).register(metrics);
+        io.micrometer.core.instrument.Gauge.builder("metermind.webhook.failed", this,
+                w -> w.number("SELECT count(*) FROM webhook_deliveries WHERE status = 'FAILED'")).register(metrics);
+    }
+
+    private double number(String sql) {
+        return db.sql(sql).query(Double.class).single();
     }
 
     /** The signing secret appears in this response only. */
@@ -76,6 +86,14 @@ public class Webhooks {
         return target;
     }
 
+    /** The configured targets. The signing secret is never shown again after creation. */
+    @GetMapping
+    @PreAuthorize(Roles.ADMIN)
+    List<Map<String, Object>> targets(@AuthenticationPrincipal Caller c) {
+        return db.sql("SELECT id, url, active FROM webhook_targets WHERE tenant_id = ? ORDER BY url, id")
+                .param(c.tenantId()).query().listOfRows();
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN)
@@ -91,9 +109,46 @@ public class Webhooks {
     List<Map<String, Object>> deliveries(@AuthenticationPrincipal Caller c) {
         return db.sql("""
                 SELECT id, target_id AS "targetId", event_type AS "eventType", invoice_id AS "invoiceId", status,
-                       attempts, http_status AS "httpStatus", last_error AS "lastError", created_at AS "createdAt"
+                       attempts, http_status AS "httpStatus", last_error AS "lastError", created_at AS "createdAt",
+                       delivered_at AS "deliveredAt", manual_retries AS "manualRetries", payload_hash AS "payloadHash"
                 FROM webhook_deliveries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200""")
                 .param(c.tenantId()).query().listOfRows();
+    }
+
+    /** Every attempt of one delivery, oldest first. */
+    @GetMapping("/deliveries/{id}/attempts")
+    @PreAuthorize(Roles.BILL)
+    List<Map<String, Object>> attempts(@AuthenticationPrincipal Caller c, @PathVariable UUID id) {
+        ownDelivery(c, id);
+        return db.sql("""
+                SELECT attempt, http_status AS "httpStatus", error, at FROM webhook_attempts
+                WHERE delivery_id = ? ORDER BY attempt""").param(id).query().listOfRows();
+    }
+
+    /**
+     * Sends a delivery that gave up (FAILED) once more. It keeps the same delivery ID and payload,
+     * so a receiver that already processed it will recognise the duplicate.
+     */
+    @PostMapping("/deliveries/{id}/retry")
+    @PreAuthorize(Roles.ADMIN)
+    Map<String, Object> retry(@AuthenticationPrincipal Caller c, @PathVariable UUID id) {
+        ownDelivery(c, id);
+        int changed = db.sql("""
+                UPDATE webhook_deliveries SET status = 'PENDING', next_attempt_at = now(), claim_expires_at = NULL,
+                    manual_retries = manual_retries + 1
+                WHERE tenant_id = ? AND id = ? AND status = 'FAILED'""").params(c.tenantId(), id).update();
+        if (changed == 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_FAILED", "Only a failed delivery can be retried");
+        }
+        return Map.of("id", id, "status", "PENDING");
+    }
+
+    // Another tenant's delivery looks exactly like a missing one.
+    private void ownDelivery(Caller c, UUID id) {
+        if (db.sql("SELECT count(*) FROM webhook_deliveries WHERE tenant_id = ? AND id = ?").params(c.tenantId(), id)
+                .query(Long.class).single() == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Delivery not found");
+        }
     }
 
     /** Runs inside the finalizing transaction, so a delivery exists only if the invoice was committed. */
@@ -111,9 +166,11 @@ public class Webhooks {
             body.put("total", event.total().toPlainString());
             String payload = json.writeValueAsString(body);
             db.sql("""
-                    INSERT INTO webhook_deliveries (id, tenant_id, target_id, event_type, invoice_id, payload, payload_hash)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""")
-                    .params(id, event.tenantId(), target, type, event.invoiceId(), payload, Tokens.hash(payload)).update();
+                    INSERT INTO webhook_deliveries (id, tenant_id, target_id, event_type, invoice_id, payload, payload_hash,
+                        correlation_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(id, event.tenantId(), target, type, event.invoiceId(), payload, Tokens.hash(payload),
+                            org.slf4j.MDC.get(ai.metermind.web.CorrelationIdFilter.KEY)).update();
         }
     }
 
@@ -125,15 +182,17 @@ public class Webhooks {
                 WHERE t.id = d.target_id AND t.active AND d.id IN (
                     SELECT id FROM webhook_deliveries WHERE status = 'PENDING' AND next_attempt_at <= now()
                     AND (claim_expires_at IS NULL OR claim_expires_at < now()) LIMIT 5 FOR UPDATE SKIP LOCKED)
-                RETURNING d.id, t.url, t.signing_secret, d.event_type, d.payload, d.attempts""")
+                RETURNING d.id, t.url, t.signing_secret, d.event_type, d.payload, d.attempts, d.correlation_id""")
                 .query((rs, n) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getInt(6)))
+                        rs.getString(4), rs.getString(5), rs.getInt(6), rs.getString(7)))
                 .list().forEach(this::send);
     }
 
     private void send(Due due) {
         Integer status = null;
         String error = null;
+        // Log lines of this attempt carry the correlation ID of the request that finalized the invoice.
+        if (due.correlationId() != null) org.slf4j.MDC.put(ai.metermind.web.CorrelationIdFilter.KEY, due.correlationId());
         try {
             String timestamp = Long.toString(Instant.now().getEpochSecond());
             var request = HttpRequest.newBuilder(UrlGuard.check(due.url(), allowPrivate))
@@ -143,6 +202,7 @@ public class Webhooks {
                     .header("X-MeterMind-Event", due.type())
                     .header("X-MeterMind-Timestamp", timestamp)
                     .header("X-MeterMind-Signature", "v1=" + sign(due.secret(), timestamp, due.payload()))
+                    .header("X-Correlation-ID", due.correlationId() == null ? due.id().toString() : due.correlationId())
                     .POST(HttpRequest.BodyPublishers.ofString(due.payload())).build();
             status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
         } catch (Exception e) {
@@ -151,6 +211,10 @@ public class Webhooks {
         }
         boolean ok = status != null && status >= 200 && status < 300;
         if (!ok) metrics.counter("metermind.webhook.failures").increment();
+        // Only the event type and outcome are logged: never the secret or the payload.
+        org.slf4j.LoggerFactory.getLogger(getClass()).info("Webhook {} attempt {}: {}", due.type(), due.attempts(),
+                ok ? "delivered" : status != null ? "HTTP " + status : error);
+        org.slf4j.MDC.remove(ai.metermind.web.CorrelationIdFilter.KEY);
         db.sql("INSERT INTO webhook_attempts (delivery_id, attempt, http_status, error) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
                 .params(due.id(), due.attempts(), status, error).update();
         db.sql("""

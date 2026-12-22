@@ -104,6 +104,11 @@ jobs:
           sleep 10
           curl -sf 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22metermind%22%7D' | grep -q '"1"'
           curl -sf http://127.0.0.1:3001/api/dashboards/uid/metermind | grep -q "MeterMind operations"
+          curl -sf http://127.0.0.1:3001/api/dashboards/uid/metermind | grep -q "Webhooks waiting or given up"
+          curl -sf 'http://127.0.0.1:9090/api/v1/query?query=metermind_webhook_pending' | grep -q '"metermind_webhook_pending"'
+      - name: Webhook delivered and signature verified by the receiver
+        run: |
+          curl -sf http://127.0.0.1:9000/ | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['events']), 'verified events,', d['rejected'], 'rejected'); assert d['events'] and d['rejected'] == 0"
       - if: failure()
         run: docker compose logs --tail 80
       - if: always()

@@ -170,6 +170,55 @@
      "refId": "A"
     }
    ]
+  },
+  {
+   "id": 9,
+   "title": "Webhooks waiting or given up",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 28
+   },
+   "targets": [
+    {
+     "expr": "metermind_webhook_pending",
+     "refId": "A",
+     "legendFormat": "pending"
+    },
+    {
+     "expr": "metermind_webhook_failed",
+     "refId": "B",
+     "legendFormat": "failed"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "title": "Is usage delayed? Processing lag (seconds)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 28
+   },
+   "targets": [
+    {
+     "expr": "metermind_processing_lag_seconds",
+     "refId": "A",
+     "legendFormat": "oldest event not yet aggregated"
+    }
+   ]
   }
  ],
  "time": {

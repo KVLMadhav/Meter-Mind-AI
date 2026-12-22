@@ -35,7 +35,8 @@ class ProcessingController {
                        count(*) FILTER (WHERE o.status = 'PENDING' AND o.attempts = 0) AS "pending",
                        count(*) FILTER (WHERE o.status = 'PENDING' AND o.attempts > 0) AS "retrying",
                        count(*) FILTER (WHERE o.status = 'DEAD') AS "dead",
-                       count(*) FILTER (WHERE o.status = 'PUBLISHED') AS "publishedNotApplied"
+                       count(*) FILTER (WHERE o.status = 'PUBLISHED') AS "publishedNotApplied",
+                       coalesce(round(extract(epoch FROM now() - min(o.created_at))), 0) AS "oldestWaitingSeconds"
                 FROM outbox_events o WHERE o.tenant_id = ? AND NOT EXISTS
                     (SELECT 1 FROM processed_events p WHERE p.usage_event_id = o.usage_event_id)""")
                 .param(c.tenantId()).query().singleRow();
