@@ -75,7 +75,11 @@ class AiController {
         throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", "The AI service could not answer");
     }
 
-    /** The allowlist of read-only tools. The tenant-scoped lookup below returns 404 for foreign invoices. */
+    /**
+     * The allowlist of read-only tools: get_invoice_breakdown, get_reconciliation_findings, compare_periods and
+     * get_usage_summary. Each runs a tenant-scoped SELECT and returns only the fields an explanation needs.
+     * The tenant-scoped invoice lookup below returns 404 for another tenant's invoice, before anything is sent.
+     */
     private List<Evidence> gather(UUID tenantId, Ask ask) {
         var detail = invoices.detail(tenantId, ask.invoiceId());
         var invoice = (InvoiceService.Invoice) detail.get("invoice");
@@ -88,6 +92,17 @@ class AiController {
                     Map.of("findings", detail.get("findings"), "comparison", detail.get("comparison"))));
         }
         if (ask.topic().equals("USAGE_CHANGE")) {
+            // get_usage_summary: one month only, a handful of numbers, no metadata and no event IDs.
+            var summary = db.sql("""
+                    SELECT count(*) AS events, coalesce(sum(quantity), 0) AS quantity,
+                           count(*) FILTER (WHERE late) AS "lateEvents",
+                           min(occurred_at)::text AS "firstOccurredAt", max(occurred_at)::text AS "lastOccurredAt"
+                    FROM usage_events WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ?""")
+                    .params(tenantId, invoice.customerId(), invoice.metricId(), invoice.periodStart())
+                    .query().singleRow();
+            var usageSummary = new java.util.LinkedHashMap<String, Object>(summary);
+            usageSummary.put("periodStart", invoice.periodStart().toString());
+            evidence.add(new Evidence("E3", "get_usage_summary", usageSummary));
             String sql = """
                     SELECT coalesce(sum(quantity), 0) FROM usage_events
                     WHERE tenant_id = ? AND customer_id = ? AND metric_id = ? AND period_start = ?""";

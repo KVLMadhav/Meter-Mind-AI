@@ -48,3 +48,26 @@ def test_bad_model_output_and_missing_credentials(client, monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "anthropic")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert ask(client).status_code == 503
+
+
+def test_evidence_ids_must_look_like_evidence(client):
+    assert ask(client, evidence=[{**INVOICE, "id": "E100"}]).status_code == 422
+    assert ask(client, evidence=[{**INVOICE, "id": "tenant-1"}]).status_code == 422
+
+def test_a_claim_citing_one_unknown_id_is_dropped(client, monkeypatch):
+    monkeypatch.setitem(service.PROVIDERS, "fake", lambda r: json.dumps({"hypotheses": [
+        {"text": "half supported", "evidence_ids": ["E1", "E2"]}]}))
+    body = ask(client).json()
+    assert body["hypotheses"] == []
+    assert body["rejected_claims"] == 1
+
+def test_unknown_or_switched_off_provider_gives_503(client, monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "none")
+    assert ask(client).status_code == 503
+
+def test_fake_provider_is_labelled_and_cites_usage_summary(client):
+    summary = {"id": "E3", "tool": "get_usage_summary",
+               "data": {"events": 3, "quantity": 12000, "lateEvents": 0, "periodStart": "2026-11-01"}}
+    body = client.post("/explain", headers=HEADERS, json={"topic": "USAGE_CHANGE", "evidence": [INVOICE, summary]}).json()
+    assert body["provider"] == "fake"
+    assert any(c["evidence_ids"] == ["E3"] and "12000 units" in c["text"] for c in body["observed_facts"])

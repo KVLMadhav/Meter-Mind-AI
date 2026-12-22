@@ -60,6 +60,10 @@ def fake_provider(request: Request) -> str:
                 if f.get("outcome") == "FAIL":
                     facts.insert(0, {"text": f"{f.get('check')} failed: expected {f.get('expected')}, found {f.get('actual')}.",
                                      "evidence_ids": [e.id]})
+        if e.tool == "get_usage_summary":
+            facts.append({"text": f"{e.data.get('events')} usage events with {e.data.get('quantity')} units in the month "
+                                  f"starting {e.data.get('periodStart')}, {e.data.get('lateEvents')} of them late.",
+                          "evidence_ids": [e.id]})
         if e.tool == "compare_periods":
             calculations.append({"text": f"{e.data.get('thisMonth')} - {e.data.get('previousMonth')} = {e.data.get('change')}",
                                  "evidence_ids": [e.id]})

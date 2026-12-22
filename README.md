@@ -97,11 +97,11 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 
 | Check | Status |
 |---|---|
-| Java tests on real PostgreSQL, Redis, Kafka; migration restart check; real Redis stop/start drill | PASS (CI) |
+| Java tests on real PostgreSQL, Redis, Kafka; migration restart check; real Redis stop/start drill | PASS (CI, 75 tests on 22 Dec; 79 locally with the day 7 tests) |
 | Web typecheck, 2 unit tests, build | PASS (CI) |
-| AI service and receiver, 7 tests | PASS (CI) |
+| AI service and receiver tests | PASS (CI, 7 tests; the 4 added on day 7 run on the next CI build) |
 | Compose demo: 12,000 units to INR 1,040.00, block, repair, finalize, signed webhook | PASS (CI) |
-| Dashboard in a real browser; viewer has no Finalize | PASS (CI) |
+| Dashboard in a real browser; viewer has no Finalize and is refused by the API | PASS (CI) |
 | Live AI provider, k6 load script, killing processes mid-work, multiple app instances | NOT TESTED |
 | Independent review | NOT TESTED (all review so far is by the author) |
 
