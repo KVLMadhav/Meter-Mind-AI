@@ -61,8 +61,9 @@ class PricingEdgeTest {
         return tiers;
     }
 
+    /** Any price the API accepts: 0 to 1,000,000 with up to 6 decimals. */
     static BigDecimal randomPrice(Random random) {
-        return new BigDecimal(BigInteger.valueOf(random.nextInt(3_000_000)), random.nextInt(7));
+        return new BigDecimal(BigInteger.valueOf(random.nextInt(1_000_001)), random.nextInt(7));
     }
 
     /** The slow, obvious way: find the price of each unit on its own and add them up. */
