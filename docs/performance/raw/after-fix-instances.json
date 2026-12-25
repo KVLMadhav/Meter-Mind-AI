@@ -1,0 +1,94 @@
+{
+  "what": "instances",
+  "at": "2026-12-25T07:57:39.999528Z",
+  "commit": "c7128a1",
+  "machine": {
+    "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "logical_cpus": 4,
+    "python": "3.14.4",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "docker": "29.4.2, 4 CPUs, 16759398400 bytes memory",
+    "where": "GitHub Actions hosted runner, run 51750105915"
+  },
+  "instances": 2,
+  "quota_rounds": [
+    {
+      "limit": 200,
+      "approved": 200,
+      "held": 0,
+      "committed": 200,
+      "ledger_units": 200,
+      "aggregated": true,
+      "aggregate_units": 200,
+      "calls": {
+        "HTTP 200": 200,
+        "rebuilds": 261,
+        "retries_on_the_other_instance": 200,
+        "HTTP 429": 3792
+      }
+    },
+    {
+      "limit": 300,
+      "approved": 300,
+      "held": 0,
+      "committed": 300,
+      "ledger_units": 300,
+      "aggregated": true,
+      "aggregate_units": 300,
+      "calls": {
+        "HTTP 200": 300,
+        "retries_on_the_other_instance": 300,
+        "rebuilds": 341,
+        "HTTP 429": 6121
+      }
+    },
+    {
+      "limit": 400,
+      "approved": 400,
+      "held": 0,
+      "committed": 400,
+      "ledger_units": 400,
+      "aggregated": true,
+      "aggregate_units": 400,
+      "calls": {
+        "HTTP 200": 400,
+        "retries_on_the_other_instance": 400,
+        "rebuilds": 412,
+        "HTTP 429": 7159
+      }
+    }
+  ],
+  "same_events_on_both": {
+    "distinct_events": 1500,
+    "submissions": 3000,
+    "answered_new": 1500,
+    "answered_duplicate": 1500,
+    "seconds_until_all_aggregated": 15.2,
+    "after": {
+      "ledger_events": 1500,
+      "ledger_distinct_event_ids": 1500,
+      "ledger_units": 4500,
+      "aggregate_units": 4500,
+      "unprocessed": 0
+    },
+    "quota_counter_units": 4500
+  },
+  "checks": {
+    "limit 200: reserved units never above the limit": "PASS",
+    "limit 200: the whole limit could be used": "PASS",
+    "limit 200: each approval is one reservation": "PASS",
+    "limit 200: ledger and aggregate = committed": "PASS",
+    "limit 300: reserved units never above the limit": "PASS",
+    "limit 300: the whole limit could be used": "PASS",
+    "limit 300: each approval is one reservation": "PASS",
+    "limit 300: ledger and aggregate = committed": "PASS",
+    "limit 400: reserved units never above the limit": "PASS",
+    "limit 400: the whole limit could be used": "PASS",
+    "limit 400: each approval is one reservation": "PASS",
+    "limit 400: ledger and aggregate = committed": "PASS",
+    "same event on both instances is stored once": "PASS",
+    "same event on both instances is aggregated once": "PASS",
+    "same event on both instances uses quota once": "PASS"
+  },
+  "result": "PASS"
+}
