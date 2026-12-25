@@ -1,6 +1,7 @@
 package ai.metermind.apikey;
 
 import ai.metermind.security.Caller;
+import ai.metermind.security.Roles;
 import ai.metermind.security.Tokens;
 import ai.metermind.web.ApiException;
 import jakarta.validation.Valid;
@@ -23,10 +24,13 @@ class ApiKeyController {
 
     ApiKeyController(JdbcClient db) { this.db = db; }
 
-    /** The secret appears in this response only. */
+    /**
+     * The secret appears in this response only. Admins only: a key can submit billable usage, which a DEVELOPER
+     * may not do, so a DEVELOPER who could create one would be giving themselves that right.
+     */
     @PostMapping("/api/api-keys")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('TENANT_ADMIN','DEVELOPER')")
+    @PreAuthorize(Roles.ADMIN)
     CreatedKey create(@AuthenticationPrincipal Caller caller, @Valid @RequestBody NewKey r) {
         var created = new CreatedKey(UUID.randomUUID(), r.name(), "usage:write", Tokens.create("mmk_"));
         db.sql("INSERT INTO api_keys (id, tenant_id, created_by, name, key_hash, scope) VALUES (?, ?, ?, ?, ?, ?)")
@@ -36,6 +40,7 @@ class ApiKeyController {
         return created;
     }
 
+    /** A DEVELOPER may still revoke: shutting off a leaked key should not wait for an admin. */
     @DeleteMapping("/api/api-keys/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('TENANT_ADMIN','DEVELOPER')")

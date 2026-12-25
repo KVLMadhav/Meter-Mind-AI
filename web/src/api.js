@@ -9,7 +9,7 @@ export class ApiError extends Error {
 export function describe(e) {
   if (!(e instanceof ApiError)) return 'Cannot reach the server.';
   const prefix = { 400: 'Check your input', 401: 'Please sign in again', 403: 'Your role does not allow this',
-    404: 'Not found', 409: 'Conflict', 503: 'Temporarily unavailable' };
+    404: 'Not found', 409: 'Conflict', 429: 'Too many requests', 503: 'Temporarily unavailable' };
   return `${prefix[e.status] ?? 'Server error'}: ${e.message} (${e.code})`;
 }
 

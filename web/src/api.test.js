@@ -10,6 +10,7 @@ suite('ui rules', () => {
   it('explains errors', () => {
     expect(describe(new ApiError(409, 'STALE_RECONCILIATION', 'Run it again'))).toContain('Conflict');
     expect(describe(new ApiError(403, 'FORBIDDEN', 'no'))).toContain('role');
+    expect(describe(new ApiError(429, 'TOO_MANY_LOGIN_ATTEMPTS', 'Try again later'))).toContain('Too many requests');
     expect(describe(new TypeError('x'))).toContain('Cannot reach');
   });
 });

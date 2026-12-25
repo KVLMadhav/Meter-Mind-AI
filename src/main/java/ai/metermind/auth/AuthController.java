@@ -20,12 +20,19 @@ class AuthController {
     record Refresh(@NotBlank String refreshToken) {}
 
     private final AuthService auth;
+    private final LoginLimiter limiter;
 
-    AuthController(AuthService auth) { this.auth = auth; }
+    AuthController(AuthService auth, LoginLimiter limiter) {
+        this.auth = auth;
+        this.limiter = limiter;
+    }
 
     @PostMapping("/login")
     AuthService.TokenPair login(@Valid @RequestBody Login r) {
-        return auth.login(r.tenant(), r.email(), r.password());
+        limiter.attempt(r.tenant(), r.email());
+        var tokens = auth.login(r.tenant(), r.email(), r.password());
+        limiter.succeeded(r.tenant(), r.email());
+        return tokens;
     }
 
     @PostMapping("/refresh")

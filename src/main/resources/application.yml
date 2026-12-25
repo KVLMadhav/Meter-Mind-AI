@@ -36,5 +36,7 @@ metermind:
   webhooks:
     # true only for local development: allows http and private addresses.
     allow-private: ${WEBHOOKS_ALLOW_PRIVATE:false}
+    # Encrypts webhook signing secrets in the database: 32 random bytes in Base64. No default on purpose.
+    secret-key: ${WEBHOOK_SECRET_KEY:}
   seed-demo: ${METERMIND_SEED_DEMO:false}
   demo-password: ${METERMIND_DEMO_PASSWORD:}

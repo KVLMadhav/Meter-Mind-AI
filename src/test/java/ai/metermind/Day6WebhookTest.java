@@ -58,6 +58,11 @@ class Day6WebhookTest extends ApiTest {
             assertThat(got.signature()).isEqualTo("v1=" + HexFormat.of()
                     .formatHex(mac.doFinal((got.timestamp() + "." + got.body()).getBytes(StandardCharsets.UTF_8))));
             assertThat(count("SELECT count(*) FROM invoices WHERE customer_id = ?::uuid", f.customerId())).isOne();
+            // The signature above was made with this secret, but the database only holds an encrypted copy.
+            assertThat(count("""
+                    SELECT count(*) FROM webhook_targets t WHERE id = ?::uuid AND length(signing_secret_enc) > 29
+                    AND position(?::bytea IN signing_secret_enc) = 0 AND t::text NOT LIKE '%whsec_%'""",
+                    targetId, target.body().path("signingSecret").asString())).isOne();
         } finally {
             if (targetId != null) call("DELETE", "/api/webhooks/" + targetId, f.token(), null);
             server.stop(0);

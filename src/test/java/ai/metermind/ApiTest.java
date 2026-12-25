@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,6 +26,13 @@ import tools.jackson.databind.ObjectMapper;
         "metermind.expiry-delay-ms=50", "metermind.quota-reconcile-ms=200"})
 abstract class ApiTest {
     static final String PASSWORD = "test-only-password";
+    /** A new random key for every test run, so no key is ever committed. */
+    static final String SECRET_KEY = java.util.Base64.getEncoder().encodeToString(new java.security.SecureRandom().generateSeed(32));
+
+    @DynamicPropertySource
+    static void webhookSecretKey(DynamicPropertyRegistry registry) {
+        registry.add("metermind.webhooks.secret-key", () -> SECRET_KEY);
+    }
 
     @Value("${local.server.port}") int port;
     @Autowired JdbcClient db;
