@@ -35,8 +35,9 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       REDIS_HOST: redis
       METERMIND_SEED_DEMO: "true"
-      METERMIND_DEMO_PASSWORD: ${METERMIND_DEMO_PASSWORD:?set it in .env, see .env.example}
+      METERMIND_DEMO_PASSWORD: ${METERMIND_DEMO_PASSWORD:?run python3 scripts/init_env.py first}
       WEBHOOKS_ALLOW_PRIVATE: "true"
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?run python3 scripts/init_env.py first}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_URL: http://ai:8000
@@ -64,14 +65,19 @@ services:
     volumes: ["./tools:/tools:ro"]
     ports: ["127.0.0.1:9000:9000"]
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0
     volumes: ["./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
     ports: ["127.0.0.1:9090:9090"]
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.1
     environment: { GF_AUTH_ANONYMOUS_ENABLED: "true", GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer }
     volumes:
       - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3001:3000"]
+  # Only for scripts/load_test.py; "docker compose up" does not start it.
+  k6:
+    image: grafana/k6:2.1.0
+    profiles: ["load"]
+    volumes: ["./load:/load:ro"]
 volumes: { pgdata: {} }

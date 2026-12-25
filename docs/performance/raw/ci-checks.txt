@@ -1,0 +1,53 @@
+GitHub Actions run 51750105915, commit c7128a1, hosted runner (ubuntu-latest). Lines copied from the job logs.
+
+== job verify: success
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.97 s -- in ai.metermind.Day6WebhookTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.755 s -- in ai.metermind.FinalizedInvoiceTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.830 s -- in ai.metermind.SecurityHardeningTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.244 s -- in ai.metermind.Day7AiTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in ai.metermind.PeriodsTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 20.07 s -- in ai.metermind.Day4QuotaTest
+[INFO] Tests run: 19, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.239 s -- in ai.metermind.PricingEdgeTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.02 s -- in ai.metermind.Day3AggregationTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.817 s -- in ai.metermind.Day1AcceptanceTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.032 s -- in ai.metermind.PricingTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.005 s -- in ai.metermind.Day2LedgerTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.049 s -- in ai.metermind.QuotaCountingTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.514 s -- in ai.metermind.webhook.WebhookSecretTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.364 s -- in ai.metermind.Day5InvoiceTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.027 s -- in ai.metermind.Day7AiServiceTest
+[INFO] Tests run: 115, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+PASS  Redis up: reserve 2 of 5  HTTP 200, remaining 3
+PASS  Redis down: reserve is refused with 503, not approved  HTTP 503 QUOTA_UNAVAILABLE
+PASS  Redis down: usage is still stored in the ledger  HTTP 202
+PASS  Redis down: status says the quota is not available  {"limit": 5, "periodStart": "2026-12-01", "available": false, "remaining": null, "recoveryPending": true, "recoveryReason": "DIRECT_USAGE_NOT_COUNTED"}
+PASS  Redis back: counter rebuilt from PostgreSQL, reserve 1 allowed  HTTP 200
+PASS  Redis back: remaining is 1 (2 held + 1 used + 1 held)  {"limit": 5, "periodStart": "2026-12-01", "available": true, "remaining": 1, "recoveryPending": false, "recoveryReason": null}
+PASS  Redis back: reserve 2 with 1 left is refused with 429  HTTP 429 QUOTA_EXCEEDED
+Drill result: PASS
+
+== job web: success
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+✓ built in 94ms
+
+== job ai: success
+19 passed, 1 warning in 0.36s
+
+== job stack: success
+#38 1.061 ✓ built in 211ms
+Draft INR 1040.00 invoice 1348db2b-d592-439f-9430-cd3fc2486d5d
+BLOCKED by 11,950 vs 12,000
+Repair preview: {'aggregateNow': 11950, 'difference': 50, 'revision': 2, 'aggregateAfterRepair': 12000}
+FINALIZED 1348db2b-d592-439f-9430-cd3fc2486d5d
+Webhook received and signature verified
+Draft INR 1040.00 invoice 53facde9-315b-40f2-9f22-a8e7b1a8cc11
+BLOCKED by 11,950 vs 12,000
+Left BLOCKED for the dashboard: 53facde9-315b-40f2-9f22-a8e7b1a8cc11
+AI explanation (FAKE provider): LEDGER_VS_AGGREGATE failed: expected 12000, found 11950.
+viewer direct finalize API call: 403 as expected
+browser checks passed
+##[group]Run curl -sf http://127.0.0.1:9000/ | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['events']), 'verified events,', d['rejected'], 'rejected'); assert d['events'] and d['rejected'] == 0"
+curl -sf http://127.0.0.1:9000/ | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['events']), 'verified events,', d['rejected'], 'rejected'); assert d['events'] and d['rejected'] == 0"
+1 verified events, 0 rejected

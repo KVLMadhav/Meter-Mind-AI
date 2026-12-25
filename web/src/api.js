@@ -1,21 +1,25 @@
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
 
-export function describe(e: unknown): string {
+export function describe(e) {
   if (!(e instanceof ApiError)) return 'Cannot reach the server.';
-  const prefix: Record<number, string> = { 400: 'Check your input', 401: 'Please sign in again', 403: 'Your role does not allow this',
-    404: 'Not found', 409: 'Conflict', 503: 'Temporarily unavailable' };
+  const prefix = { 400: 'Check your input', 401: 'Please sign in again', 403: 'Your role does not allow this',
+    404: 'Not found', 409: 'Conflict', 429: 'Too many requests', 503: 'Temporarily unavailable' };
   return `${prefix[e.status] ?? 'Server error'}: ${e.message} (${e.code})`;
 }
 
-export const canBill = (role: string) => role === 'TENANT_ADMIN' || role === 'BILLING_MANAGER';
+export const canBill = (role) => role === 'TENANT_ADMIN' || role === 'BILLING_MANAGER';
 
-let tokens: { accessToken: string; refreshToken: string } | null = null;
-let refreshing: Promise<void> | null = null;
+let tokens = null; // { accessToken, refreshToken } after sign-in
+let refreshing = null; // the one refresh request in flight, if any
 
-async function raw(path: string, method: string, body?: unknown) {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+async function raw(path, method, body) {
+  const headers = { 'Content-Type': 'application/json' };
   if (tokens && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) headers.Authorization = `Bearer ${tokens.accessToken}`;
   const res = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -24,7 +28,7 @@ async function raw(path: string, method: string, body?: unknown) {
   return data;
 }
 
-export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api(path, method = 'GET', body) {
   try {
     return await raw(path, method, body);
   } catch (e) {
@@ -37,7 +41,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
   }
 }
 
-export async function login(tenant: string, email: string, password: string) {
+export async function login(tenant, email, password) {
   tokens = await raw('/auth/login', 'POST', { tenant, email, password });
 }
 

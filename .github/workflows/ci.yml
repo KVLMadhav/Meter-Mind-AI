@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:   # lets a run be started by hand from the Actions tab
+    inputs:
+      measure:
+        description: Also run the load test (scripts/load_test.py)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,6 +30,10 @@ jobs:
       TEST_DB_URL: jdbc:postgresql://localhost:5432/metermind_test
     steps:
       - uses: actions/checkout@v5
+      - name: New random key for this run
+        run: echo "WEBHOOK_SECRET_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: The web app stays JavaScript
+        run: test -z "$(git ls-files '*.ts' '*.tsx')"
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21", cache: maven }
       - name: Create scratch test database
@@ -66,7 +75,6 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "22" }
       - run: npm ci
-      - run: npm run typecheck
       - run: npm test
       - run: npm run build
 
@@ -84,10 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [verify, web, ai]
     env:
-      METERMIND_DEMO_PASSWORD: ci-only-demo-password
       AI_ENABLED: "true"   # fake provider, no paid service
     steps:
+      # The same three commands as in the README: clone, create .env, start.
       - uses: actions/checkout@v5
+      - run: python3 scripts/init_env.py | sed 's/password .*/password (hidden)/'
       - run: docker compose config --quiet
       - run: docker compose up -d --build
       - name: End-to-end billing demo
@@ -98,6 +107,7 @@ jobs:
           (cd /tmp/pw && npm init -y >/dev/null && npm install playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null)
           cp scripts/browser-check.mjs /tmp/pw/check.mjs
           ln -s "$PWD/screenshots" /tmp/pw/screenshots
+          export METERMIND_DEMO_PASSWORD=$(grep '^METERMIND_DEMO_PASSWORD=' .env | cut -d= -f2-)
           cd /tmp/pw && node check.mjs
       - name: Prometheus and Grafana are up
         run: |
@@ -114,3 +124,32 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: screenshots, path: screenshots, if-no-files-found: ignore }
+
+  # Kills the app under load and runs two instances at once. The raw results are kept as an artifact and in the log.
+  drills:
+    runs-on: ubuntu-latest
+    needs: [verify]
+    timeout-minutes: 60
+    env:
+      LABEL: ci-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/init_env.py | sed 's/password .*/password (hidden)/'
+      - run: docker compose up -d --build app
+      - name: Load test (only when asked for)
+        if: ${{ inputs.measure }}
+        run: python3 scripts/load_test.py
+      - name: Crash drill
+        if: ${{ !cancelled() }}
+        run: python3 scripts/failure_drills.py crash
+      - name: Two-instance drill
+        if: ${{ !cancelled() }}
+        run: python3 scripts/failure_drills.py instances
+      - name: Print the raw results
+        if: always()
+        run: for f in docs/performance/raw/"$LABEL"-*.json; do echo "RAW-BEGIN $f"; gzip -9c "$f" | base64 -w 2000; echo "RAW-END"; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: performance-raw, path: "docs/performance/raw/ci-*.json", if-no-files-found: ignore }
+      - if: failure()
+        run: docker compose logs app --tail 60

@@ -1,0 +1,47 @@
+{
+  "what": "crash",
+  "at": "2026-12-25T07:33:10.564406Z",
+  "commit": "2d97816",
+  "machine": {
+    "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "logical_cpus": 4,
+    "python": "3.14.4",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "docker": "29.4.2, 4 CPUs, 16758362112 bytes memory",
+    "where": "GitHub Actions hosted runner, run 51746899180"
+  },
+  "kills": 5,
+  "clients": 32,
+  "acknowledged_events": 14571,
+  "acknowledged_units": 72528,
+  "failed_attempts": 9650,
+  "events_that_needed_a_retry": 160,
+  "stored_before_the_crash_but_never_acknowledged": 85,
+  "events_not_yet_aggregated_at_each_kill": [
+    2408,
+    5635,
+    8189,
+    10182,
+    12665
+  ],
+  "seconds_until_all_aggregated": 285.7,
+  "after": {
+    "ledger_events": 14571,
+    "ledger_distinct_event_ids": 14571,
+    "ledger_units": 72528,
+    "aggregate_units": 72528,
+    "unprocessed": 0
+  },
+  "quota_counter_units": 72324,
+  "quota_counter_minus_ledger": -204,
+  "quota_counter_after_rebuild": 72528,
+  "checks": {
+    "no acknowledged event lost (ledger events = acknowledged events)": "PASS",
+    "no event doubled (distinct IDs = rows)": "PASS",
+    "ledger units = acknowledged units": "PASS",
+    "aggregate units = ledger units": "PASS",
+    "quota counter never below the ledger (would allow over-reservation)": "FAIL",
+    "quota counter exact after a rebuild": "PASS"
+  },
+  "result": "FAIL"
+}

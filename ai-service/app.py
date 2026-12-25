@@ -1,7 +1,9 @@
 """Read-only billing explanations. No database access, no tools for the model, no write path."""
 import hmac
 import json
+import logging
 import os
+import time
 from typing import Any, Literal
 
 import httpx
@@ -10,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 TOOLS = Literal["get_invoice_breakdown", "get_reconciliation_findings", "get_usage_summary", "compare_periods"]
 MAX_EVIDENCE_CHARS = 12000
+MAX_OUTPUT_TOKENS = 2000
+log = logging.getLogger("uvicorn.error")
 
 class Evidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -70,19 +74,44 @@ def fake_provider(request: Request) -> str:
     return json.dumps({"observed_facts": facts, "calculations": calculations,
                        "missing_evidence": ["Causes are not recorded in the billing data."]})
 
-def anthropic_provider(request: Request) -> str:
+CLAIMS = {"type": "array", "items": {"type": "object", "additionalProperties": False,
+          "required": ["text", "evidence_ids"],
+          "properties": {"text": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}}}}
+ANSWER_SCHEMA = {"type": "object", "additionalProperties": False,
+                 "required": ["observed_facts", "calculations", "hypotheses", "missing_evidence"],
+                 "properties": {"observed_facts": CLAIMS, "calculations": CLAIMS, "hypotheses": CLAIMS,
+                                "missing_evidence": {"type": "array", "items": {"type": "string"}}}}
+
+def live_request(request: Request, model: str) -> dict:
+    """What is sent to the live model. The rules are in the system prompt; evidence only ever goes in the user message."""
+    return {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": SYSTEM,
+            "messages": [{"role": "user", "content": request.model_dump_json()}],
+            "output_config": {"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}}}
+
+def call_live_model(request: Request) -> tuple[str, dict]:
+    """The answer text and what the call used: model, tokens and latency."""
     key, model = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("AI_MODEL")
     if not key or not model:
         raise HTTPException(503, "Provider is not configured")
+    started = time.monotonic()
     try:
         response = httpx.post("https://api.anthropic.com/v1/messages", timeout=30,
-                              headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-                              json={"model": model, "max_tokens": 1000, "system": SYSTEM,
-                                    "messages": [{"role": "user", "content": request.model_dump_json()}]})
+                              headers={"x-api-key": key, "anthropic-version": "2026-10-21"},
+                              json=live_request(request, model))
         response.raise_for_status()
-        return "".join(b.get("text", "") for b in response.json()["content"])
-    except (httpx.HTTPError, KeyError, ValueError):
+        body = response.json()
+        used = {"model": body["model"], "input_tokens": body["usage"]["input_tokens"],
+                "output_tokens": body["usage"]["output_tokens"], "stop_reason": body.get("stop_reason"),
+                "latency_ms": round((time.monotonic() - started) * 1000)}
+        text = "".join(b.get("text", "") for b in body["content"] if b.get("type") == "text")
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
         raise HTTPException(503, "Provider is unavailable")
+    # Usage only: never the key, the evidence or the answer.
+    log.info("live model call %s", used)
+    return text, used
+
+def anthropic_provider(request: Request) -> str:
+    return call_live_model(request)[0]
 
 PROVIDERS = {"fake": fake_provider, "anthropic": anthropic_provider}
 app = FastAPI()

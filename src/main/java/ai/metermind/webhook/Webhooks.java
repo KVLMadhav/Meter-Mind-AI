@@ -40,23 +40,25 @@ public class Webhooks {
 
     record NewTarget(@NotBlank @Size(max = 500) String url) {}
     record Target(UUID id, String url, String signingSecret) {}
-    private record Due(UUID id, String url, String secret, String type, String payload, int attempts,
-            String correlationId) {}
+    private record Due(UUID id, String url, byte[] encryptedSecret, String type, String payload, int attempts,
+            String correlationId, UUID targetId) {}
 
     private final JdbcClient db;
     private final ObjectMapper json;
     private final MeterRegistry metrics;
+    private final SecretCipher cipher;
     private final boolean allowPrivate;
     private final double backoffSeconds;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    Webhooks(JdbcClient db, ObjectMapper json, MeterRegistry metrics,
+    Webhooks(JdbcClient db, ObjectMapper json, MeterRegistry metrics, SecretCipher cipher,
             @Value("${metermind.webhooks.allow-private}") boolean allowPrivate,
             @Value("${metermind.webhooks.backoff-seconds:5}") double backoffSeconds) {
         this.db = db;
         this.json = json;
         this.metrics = metrics;
+        this.cipher = cipher;
         this.allowPrivate = allowPrivate;
         this.backoffSeconds = backoffSeconds;
         // How much webhook work is waiting or has given up. No tenant or target IDs as labels.
@@ -70,19 +72,19 @@ public class Webhooks {
         return db.sql(sql).query(Double.class).single();
     }
 
-    /** The signing secret appears in this response only. */
+    /** The signing secret appears in this response only. It is stored encrypted. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN)
-    Target create(@AuthenticationPrincipal Caller c, @Valid @RequestBody NewTarget r) {
+    Target create(@AuthenticationPrincipal Caller c, @Valid @RequestBody NewTarget r) throws GeneralSecurityException {
         try {
             UrlGuard.check(r.url(), allowPrivate);
         } catch (IllegalArgumentException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNSAFE_WEBHOOK_URL", e.getMessage());
         }
         var target = new Target(UUID.randomUUID(), r.url(), Tokens.create("whsec_"));
-        db.sql("INSERT INTO webhook_targets (id, tenant_id, url, signing_secret) VALUES (?, ?, ?, ?)")
-                .params(target.id(), c.tenantId(), target.url(), target.signingSecret()).update();
+        db.sql("INSERT INTO webhook_targets (id, tenant_id, url, signing_secret_enc) VALUES (?, ?, ?, ?)")
+                .params(target.id(), c.tenantId(), target.url(), cipher.encrypt(target.id(), target.signingSecret())).update();
         return target;
     }
 
@@ -182,9 +184,10 @@ public class Webhooks {
                 WHERE t.id = d.target_id AND t.active AND d.id IN (
                     SELECT id FROM webhook_deliveries WHERE status = 'PENDING' AND next_attempt_at <= now()
                     AND (claim_expires_at IS NULL OR claim_expires_at < now()) LIMIT 5 FOR UPDATE SKIP LOCKED)
-                RETURNING d.id, t.url, t.signing_secret, d.event_type, d.payload, d.attempts, d.correlation_id""")
-                .query((rs, n) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getInt(6), rs.getString(7)))
+                RETURNING d.id, t.url, t.signing_secret_enc, d.event_type, d.payload, d.attempts, d.correlation_id,
+                    t.id""")
+                .query((rs, n) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getBytes(3),
+                        rs.getString(4), rs.getString(5), rs.getInt(6), rs.getString(7), rs.getObject(8, UUID.class)))
                 .list().forEach(this::send);
     }
 
@@ -195,13 +198,14 @@ public class Webhooks {
         if (due.correlationId() != null) org.slf4j.MDC.put(ai.metermind.web.CorrelationIdFilter.KEY, due.correlationId());
         try {
             String timestamp = Long.toString(Instant.now().getEpochSecond());
+            String secret = cipher.decrypt(due.targetId(), due.encryptedSecret());
             var request = HttpRequest.newBuilder(UrlGuard.check(due.url(), allowPrivate))
                     .timeout(Duration.ofSeconds(5))
                     .header("Content-Type", "application/json")
                     .header("X-MeterMind-Delivery", due.id().toString())
                     .header("X-MeterMind-Event", due.type())
                     .header("X-MeterMind-Timestamp", timestamp)
-                    .header("X-MeterMind-Signature", "v1=" + sign(due.secret(), timestamp, due.payload()))
+                    .header("X-MeterMind-Signature", "v1=" + sign(secret, timestamp, due.payload()))
                     .header("X-Correlation-ID", due.correlationId() == null ? due.id().toString() : due.correlationId())
                     .POST(HttpRequest.BodyPublishers.ofString(due.payload())).build();
             status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();

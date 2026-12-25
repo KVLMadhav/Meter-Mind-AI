@@ -1,6 +1,7 @@
 """End-to-end billing demo against the Docker Compose stack. Run: python scripts/demo.py"""
 import json, os, subprocess, time, urllib.error, urllib.request, uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 API = "http://127.0.0.1:8080/api"
 RECEIVER = "http://127.0.0.1:9000"
@@ -24,7 +25,7 @@ def call(method, url, body=None, raw=None, expect=(200, 201, 202, 204)):
     except urllib.error.HTTPError as e:
         status, text = e.code, e.read()
     assert status in expect, f"{method} {url} -> {status} {text[:300]}"
-    return json.loads(text) if text else None
+    return json.loads(text, parse_float=Decimal) if text else None
 
 def wait(what, check):
     for _ in range(120):
@@ -52,7 +53,7 @@ def blocked_invoice(period):
         "quantity": 12000, "occurredAt": (period + timedelta(days=2)).strftime("%Y-%m-%dT00:00:00Z")})
     wait("aggregation", lambda: any(a["customerId"] == customer and a["quantity"] == 12000 for a in call("GET", API + "/aggregates")))
     invoice = call("POST", API + "/invoices", {"customerId": customer, "metricId": metric, "periodStart": period.strftime("%Y-%m-%d")})
-    assert float(invoice["total"]) == 1040.0, invoice
+    assert invoice["total"] == Decimal("1040.00"), invoice
     print("Draft INR", invoice["total"], "invoice", invoice["id"])
     psql(f"UPDATE usage_aggregates SET quantity = 11950, revision = revision + 1 WHERE customer_id = '{customer}'")
     assert call("POST", f"{API}/invoices/{invoice['id']}/reconcile")["outcome"] == "BLOCKED"

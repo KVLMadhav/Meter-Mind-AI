@@ -1,4 +1,4 @@
-# Architecture (matches the code as of 22 Dec 2026)
+# Architecture (matches the code as of 25 Dec 2026)
 
 Everything drawn here exists in the code. Ideas for a production version are listed separately at the end.
 
@@ -51,15 +51,25 @@ erDiagram
 ```mermaid
 sequenceDiagram
   Client->>API: POST /api/usage-events
-  API->>PostgreSQL: usage row + outbox row (one transaction, period row shared lock)
+  API->>PostgreSQL: begin, shared lock on the quota scope, usage row + outbox row
+  API->>Redis: add quantity to the quota counter if the customer has a quota (or queue a rebuild)
+  API->>PostgreSQL: commit
   API-->>Client: 202 PENDING_PROCESSING
-  API->>Redis: add quantity to the quota counter if one exists (or queue a rebuild)
-  Relay->>PostgreSQL: claim due outbox rows (30 s lease, SKIP LOCKED)
-  Relay->>Kafka: publish (key tenant:customer:metric:period)
-  Relay->>PostgreSQL: mark PUBLISHED after the broker acknowledges
+  Relay->>PostgreSQL: claim up to 200 due outbox rows (30 s lease, SKIP LOCKED)
+  Relay->>Kafka: publish the batch (key tenant:customer:metric:period)
+  Relay->>PostgreSQL: mark PUBLISHED the rows the broker acknowledged
   Kafka->>Aggregator: deliver (maybe twice)
   Aggregator->>PostgreSQL: processed marker + aggregate total (one transaction)
 ```
+
+Redis is counted before PostgreSQL commits on purpose. A crash between the two leaves the counter too high, which
+refuses too much and is fixed by a rebuild. The other order leaves it too low, which approves too much, and nothing
+would notice. [The crash drill](performance/results.md) shows both.
+
+## Money and rounding
+Unit prices have up to 6 decimals and tier subtotals are exact: BigDecimal in Java, numeric in PostgreSQL, never double.
+Only the final total is rounded, once, HALF_UP to 2 decimals, and the invoice stores the scale and rounding mode it used.
+An adjustment is the rounded price of all usage minus what was already billed, so original plus adjustments always equals one bill for everything.
 
 ## Quota reservation
 ```mermaid
@@ -74,6 +84,19 @@ stateDiagram-v2
     no reservation, 503 QUOTA_UNAVAILABLE, rebuild from PostgreSQL
   end note
 ```
+Reserve, commit and direct usage hold a shared PostgreSQL advisory lock on the customer, metric and month until they
+commit. A rebuild takes the same lock exclusively, so it never reads half of a change. This also works across instances.
+
+## Login limit and stored secrets
+| What | How it is kept | Why |
+|---|---|---|
+| Passwords | bcrypt | slow to guess |
+| Access tokens, refresh tokens, ingestion keys | SHA-256 hash | random and only ever compared |
+| Webhook signing secrets | AES-256-GCM, key in `WEBHOOK_SECRET_KEY`, target ID authenticated | the original is needed to sign |
+| Failed logins | Redis counter per tenant and email (hashed), 10 in 5 minutes, then `429` | shared by all instances |
+
+If Redis is down, logins continue without the limit (fail open), while quotas refuse (fail closed). A wrong quota answer
+costs money; refusing logins would lock everyone out during an outage.
 
 ## Invoice finalization
 ```mermaid
@@ -95,7 +118,7 @@ stateDiagram-v2
 sequenceDiagram
   API->>PostgreSQL: finalize invoice + webhook_deliveries row (one transaction)
   DeliveryJob->>PostgreSQL: claim due delivery (60 s lease)
-  DeliveryJob->>DeliveryJob: check URL again (https, public address)
+  DeliveryJob->>DeliveryJob: check URL again (https, public address), decrypt the signing secret
   DeliveryJob->>Receiver: POST, X-MeterMind-Signature v1 HMAC, X-Correlation-ID
   Receiver-->>DeliveryJob: 2xx, or anything else = retry with backoff (5 attempts)
   DeliveryJob->>PostgreSQL: webhook_attempts row, status DELIVERED / PENDING / FAILED
@@ -114,6 +137,7 @@ sequenceDiagram
 ```
 
 ## Not implemented (ideas for a production version)
-HTTPS, login rate limiting, user and tenant management APIs, encrypted webhook secrets, DNS pinning for webhooks,
-a counter generation check against stale Redis snapshots, tax, more than one metric per invoice, tested
-multi-instance deployment, backups, a live AI provider run, policy-document retrieval (RAG).
+HTTPS, a login limit per IP address, user and tenant management APIs, rotation of the webhook encryption key, DNS pinning
+for webhooks, a counter generation check against stale Redis snapshots, an automatic check for a quota counter that is
+too high after a crash, tax, more than one metric per invoice, backups, a live AI provider run, policy-document
+retrieval (RAG).

@@ -181,6 +181,58 @@ class Day3AggregationTest extends ApiTest {
         await("aggregate 465", () -> total(f) == 465);   // 1 + 2 + ... + 30
     }
 
+    /** Stores usage whose outbox rows are not due for an hour, so only the test decides who publishes them. */
+    String parked(Fixture f, int events) throws Exception {
+        String prefix = "batch-" + UUID.randomUUID().toString().substring(0, 8) + "-";
+        db.sql("CREATE OR REPLACE FUNCTION test_park_batch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                + "IF NEW.payload LIKE '%\"externalEventId\":\"batch-%' THEN NEW.next_attempt_at := now() + interval '1 hour'; END IF; "
+                + "RETURN NEW; END $$").update();
+        db.sql("CREATE TRIGGER test_park_batch BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION test_park_batch()").update();
+        try {
+            for (int i = 0; i < events; i++) assertThat(submit(f, prefix + i, 1).status()).isEqualTo(202);
+        } finally {
+            db.sql("DROP TRIGGER test_park_batch ON outbox_events").update();
+        }
+        return prefix;
+    }
+
+    static final String BATCH_ROWS = " WHERE usage_event_id IN (SELECT id FROM usage_events WHERE event_id LIKE ?)";
+
+    @Test
+    void oneRunPublishesABacklogOfSeveralBatches() throws Exception {
+        var f = fixture();
+        String prefix = parked(f, 450);
+        var relay = new OutboxRelay(db, kafka, new SimpleMeterRegistry(), "metermind.usage.test");
+        // In one transaction, so the application's own relay cannot see the rows and help.
+        tx.executeWithoutResult(s -> {
+            db.sql("UPDATE outbox_events SET next_attempt_at = now() - interval '1 day'" + BATCH_ROWS).param(prefix + "%").update();
+            relay.runOnce();
+            assertThat(count("SELECT count(*) FROM outbox_events" + BATCH_ROWS + " AND status = 'PUBLISHED'", prefix + "%"))
+                    .isEqualTo(450);
+        });
+        await("aggregate 450", () -> total(f) == 450);
+    }
+
+    @Test
+    void anUnreachableBrokerCostsOneRowAnAttemptNotTheWholeBatch() throws Exception {
+        var f = fixture();
+        String prefix = parked(f, 5);
+        var broken = new KafkaTemplate<Object, Object>(new DefaultKafkaProducerFactory<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, "127.0.0.1:1", ProducerConfig.MAX_BLOCK_MS_CONFIG, 500,
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class)));
+        var relay = new OutboxRelay(db, broken, new SimpleMeterRegistry(), "metermind.usage.test");
+        tx.executeWithoutResult(s -> {
+            db.sql("UPDATE outbox_events SET next_attempt_at = now() - interval '1 day'" + BATCH_ROWS).param(prefix + "%").update();
+            relay.runOnce();
+            assertThat(count("SELECT sum(attempts) FROM outbox_events" + BATCH_ROWS, prefix + "%")).isEqualTo(1);
+            assertThat(count("SELECT count(*) FROM outbox_events" + BATCH_ROWS + " AND claim_owner IS NULL AND status = 'PENDING'",
+                    prefix + "%")).isEqualTo(5);
+            db.sql("UPDATE outbox_events SET next_attempt_at = now()" + BATCH_ROWS).param(prefix + "%").update();
+        });
+        await("aggregate 5", () -> total(f) == 5);
+    }
+
     @Test
     void operationalMetricsAreExposed() throws Exception {
         var response = http.send(java.net.http.HttpRequest.newBuilder(uri("/actuator/prometheus")).build(),

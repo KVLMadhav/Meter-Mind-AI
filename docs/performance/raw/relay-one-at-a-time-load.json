@@ -1,0 +1,237 @@
+{
+  "what": "load",
+  "at": "2026-12-25T08:02:12.177385Z",
+  "commit": "08606d4",
+  "machine": {
+    "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "logical_cpus": 4,
+    "python": "3.14.4",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "docker": "29.4.2, 4 CPUs, 16759402496 bytes memory",
+    "where": "GitHub Actions hosted runner, run 51751373408"
+  },
+  "levels": [
+    {
+      "virtual_users": 10,
+      "duration": "10s",
+      "latency_ms": {
+        "min": 1.02,
+        "avg": 19.83,
+        "p(50)": 11.03,
+        "p(95)": 76.21,
+        "p(99)": 166.56,
+        "max": 282.82
+      },
+      "requests": 5004,
+      "requests_per_second": 499.9,
+      "accepted_events": 4763,
+      "retries_absorbed": 241,
+      "refused": 0,
+      "error_rate": 0.0,
+      "waiting_when_load_stopped": 4482,
+      "seconds_until_all_aggregated": 107.5,
+      "aggregated_after_load_per_second": 41.7,
+      "after": {
+        "ledger_events": 4763,
+        "ledger_distinct_event_ids": 4763,
+        "ledger_units": 4763,
+        "aggregate_units": 4763,
+        "unprocessed": 0
+      },
+      "quota_counter_units": 4763,
+      "k6": {
+        "iteration_duration": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "min": 2.420317,
+            "avg": 20.99107398320389,
+            "p(50)": 11.698912,
+            "p(95)": 78.2487744,
+            "p(99)": 167.75021604000005,
+            "max": 294.9664
+          }
+        },
+        "http_reqs": {
+          "contains": "default",
+          "values": {
+            "count": 5004,
+            "rate": 499.92404970811083
+          },
+          "type": "counter"
+        },
+        "http_req_tls_handshaking": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "avg": 0,
+            "p(50)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 0,
+            "min": 0
+          }
+        },
+        "http_req_waiting": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "min": 0.984745,
+            "avg": 19.75693513788967,
+            "p(50)": 10.956234,
+            "p(95)": 75.69888644999959,
+            "p(99)": 166.50968888000017,
+            "max": 282.083992
+          }
+        },
+        "vus": {
+          "type": "gauge",
+          "contains": "default",
+          "values": {
+            "min": 10,
+            "max": 10,
+            "value": 10
+          }
+        },
+        "vus_max": {
+          "type": "gauge",
+          "contains": "default",
+          "values": {
+            "value": 10,
+            "min": 10,
+            "max": 10
+          }
+        },
+        "http_req_blocked": {
+          "values": {
+            "p(95)": 0.004765499999999995,
+            "p(99)": 0.18224524000000036,
+            "max": 2.289415,
+            "min": 0.001031,
+            "avg": 0.010178165267785796,
+            "p(50)": 0.002634
+          },
+          "type": "trend",
+          "contains": "time"
+        },
+        "http_req_duration": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "min": 1.020688,
+            "avg": 19.82990884032768,
+            "p(50)": 11.0250085,
+            "p(95)": 76.21019634999976,
+            "p(99)": 166.5568779100001,
+            "max": 282.818219
+          }
+        },
+        "retries_absorbed": {
+          "type": "counter",
+          "contains": "default",
+          "values": {
+            "count": 241,
+            "rate": 24.077077533903818
+          }
+        },
+        "events_accepted": {
+          "contains": "default",
+          "values": {
+            "count": 4763,
+            "rate": 475.846972174207
+          },
+          "type": "counter"
+        },
+        "http_req_sending": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "min": 0.004867,
+            "avg": 0.019701816346922425,
+            "p(50)": 0.010435,
+            "p(95)": 0.031604499999999994,
+            "p(99)": 0.1798177900000013,
+            "max": 3.621358
+          }
+        },
+        "http_req_connecting": {
+          "contains": "time",
+          "values": {
+            "max": 1.940547,
+            "min": 0,
+            "avg": 0.0027950641486810548,
+            "p(50)": 0,
+            "p(95)": 0,
+            "p(99)": 0.10742082000000627
+          },
+          "type": "trend"
+        },
+        "data_received": {
+          "type": "counter",
+          "contains": "data",
+          "values": {
+            "count": 2561969,
+            "rate": 255953.22096455615
+          }
+        },
+        "http_req_duration{expected_response:true}": {
+          "type": "trend",
+          "contains": "time",
+          "values": {
+            "min": 1.020688,
+            "avg": 19.82990884032768,
+            "p(50)": 11.0250085,
+            "p(95)": 76.21019634999976,
+            "p(99)": 166.5568779100001,
+            "max": 282.818219
+          }
+        },
+        "http_req_receiving": {
+          "contains": "time",
+          "values": {
+            "avg": 0.053271886091127256,
+            "p(50)": 0.0368595,
+            "p(95)": 0.10763784999999967,
+            "p(99)": 0.3600917800000007,
+            "max": 2.856667,
+            "min": 0.013199
+          },
+          "type": "trend"
+        },
+        "data_sent": {
+          "contains": "data",
+          "values": {
+            "count": 1900858,
+            "rate": 189905.0018545284
+          },
+          "type": "counter"
+        },
+        "iterations": {
+          "type": "counter",
+          "contains": "default",
+          "values": {
+            "count": 4763,
+            "rate": 475.846972174207
+          }
+        },
+        "http_req_failed": {
+          "type": "rate",
+          "contains": "default",
+          "values": {
+            "fails": 5004,
+            "rate": 0,
+            "passes": 0
+          }
+        }
+      }
+    }
+  ],
+  "checks": {
+    "10 users: ledger events = accepted events": "PASS",
+    "10 users: no event ID stored twice": "PASS",
+    "10 users: aggregate units = ledger units": "PASS",
+    "10 users: every event processed": "PASS",
+    "10 users: Redis quota counter = ledger units": "PASS"
+  },
+  "result": "PASS"
+}
