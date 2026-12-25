@@ -74,4 +74,9 @@ services:
       - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3001:3000"]
+  # Only for scripts/load_test.py; "docker compose up" does not start it.
+  k6:
+    image: grafana/k6:2.1.0
+    profiles: ["load"]
+    volumes: ["./load:/load:ro"]
 volumes: { pgdata: {} }
