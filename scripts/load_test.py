@@ -3,11 +3,13 @@
 
 Two levels, 10 and 50 virtual users for 30 s each, after a warm-up that is not reported.
 Run: python3 scripts/load_test.py      Result: docs/performance/raw/<LABEL>-load.json
+Other levels: LEVELS=10:10s,20:1m WARMUP=5s python3 scripts/load_test.py
 """
-import json, subprocess, time
+import json, os, subprocess, time
 from common import Setup, finish, healthy
 
-LEVELS = [(10, "30s"), (50, "30s")]
+LEVELS = [(int(v), d) for v, d in (l.split(":") for l in os.environ.get("LEVELS", "10:30s,50:30s").split(","))]
+WARMUP = os.environ.get("WARMUP", "15s")
 
 
 def k6(setup, vus, duration):
@@ -29,7 +31,7 @@ def count(summary, metric):
 def main():
     healthy()
     warm = Setup("warmup", 10**9)
-    k6(warm, 10, "15s")
+    k6(warm, 10, WARMUP)
     warm.drain()
     levels, checks = [], {}
     for vus, duration in LEVELS:
