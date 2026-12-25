@@ -34,8 +34,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * or marks the scope in quota_recovery_queue. While a scope is queued, new reservations get 503 until the
  * counter is rebuilt from PostgreSQL. A counter is never guessed or started at zero unless PostgreSQL proves zero.
  *
- * Locking: reserving holds a shared advisory lock on the scope; rebuilding holds it exclusively, so a rebuild
- * never reads PostgreSQL in the middle of a reservation.
+ * Locking: everything that adds consumption (reserve, commit, direct usage) holds a shared advisory lock on the
+ * scope until its transaction ends; rebuilding holds it exclusively. So a rebuild never reads PostgreSQL in the
+ * middle of one of them, and never overwrites an increment it did not see.
  */
 @Service
 public class QuotaService {
@@ -240,6 +241,9 @@ public class QuotaService {
         var result = tx.execute(s -> {
             var r = lockRow(tenantId, reservationId);
             if (r.state().equals("COMMITTED")) return Map.entry(r, "ALREADY_COMMITTED");
+            // A rebuild reads the ledger and the held reservations in two queries. Without this lock, a commit
+            // between them would be missing from both, and the counter would come out too low.
+            lockScope(new QuotaCounter.Scope(tenantId, r.customerId(), r.metricId(), r.period()), true);
             if (!r.state().equals("HELD") || !r.expiresAt().isAfter(Instant.now())) {
                 throw new ApiException(HttpStatus.CONFLICT, "RESERVATION_NOT_HELD",
                         "Reservation is expired or finished. If the work happened, submit it as a usage event.");
@@ -308,19 +312,36 @@ public class QuotaService {
     // ---------------------------------------------------------------- direct usage
 
     /**
-     * Called after a usage event was stored directly (not through a reservation). The usage has already
-     * happened, so it is never refused, but it uses up budget so later reservations see less room.
-     * If Redis cannot be updated, the counter would be too low, so the scope is queued and reservations
-     * are refused until it is rebuilt.
+     * Stores usage sent directly (not through a reservation) and counts it against the quota. The usage has
+     * already happened, so it is never refused, but later reservations see less room.
+     *
+     * Redis is incremented before PostgreSQL commits. A crash between the two leaves the counter too high
+     * (safe, fixed by a rebuild). The other order would leave it too low, which allows over-reservation, and
+     * nothing would notice: a retry of the event is a duplicate and is not counted again.
+     * If Redis cannot be updated, the scope is queued in the same transaction and reservations are refused
+     * until it is rebuilt.
      */
-    public void recordDirectUsage(UUID tenantId, UUID customerId, UUID metricId, LocalDate period, long quantity) {
-        var scope = new QuotaCounter.Scope(tenantId, customerId, metricId, period);
-        try {
-            counter.addCommitted(scope, quantity);
-        } catch (DataAccessException e) {
-            metrics.counter("metermind.quota.decisions", "result", "redis_failure").increment();
-            queueRecovery(scope, "DIRECT_USAGE_NOT_COUNTED", e.getClass().getSimpleName());
-        }
+    public UsageService.Accepted acceptDirectUsage(UUID tenantId, UsageService.Command cmd) {
+        var scope = new QuotaCounter.Scope(tenantId, cmd.customerId(), cmd.metricId(), Periods.of(cmd.occurredAt()));
+        return tx.execute(s -> {
+            lockScope(scope, true);
+            var accepted = usage.accept(tenantId, cmd);
+            if (!accepted.duplicate() && hasLimit(scope)) {
+                try {
+                    counter.addCommitted(scope, cmd.quantity());
+                } catch (DataAccessException e) {
+                    metrics.counter("metermind.quota.decisions", "result", "redis_failure").increment();
+                    queueRecovery(scope, "DIRECT_USAGE_NOT_COUNTED", e.getClass().getSimpleName());
+                }
+            }
+            return accepted;
+        });
+    }
+
+    private boolean hasLimit(QuotaCounter.Scope scope) {
+        return db.sql("""
+                SELECT EXISTS (SELECT 1 FROM quota_limits WHERE tenant_id = ? AND customer_id = ? AND metric_id = ?)""")
+                .params(scope.tenantId(), scope.customerId(), scope.metricId()).query(Boolean.class).single();
     }
 
     // ---------------------------------------------------------------- recovery queue

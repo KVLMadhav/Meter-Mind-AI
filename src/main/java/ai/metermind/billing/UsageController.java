@@ -21,12 +21,10 @@ class UsageController {
             @NotNull UUID metricId, @Min(1) @Max(1_000_000_000) long quantity, @NotNull Instant occurredAt,
             Map<String, String> metadata) {}
 
-    private final UsageService usage;
     private final ai.metermind.quota.QuotaService quotas;
     private final JdbcClient db;
 
-    UsageController(UsageService usage, ai.metermind.quota.QuotaService quotas, JdbcClient db) {
-        this.usage = usage;
+    UsageController(ai.metermind.quota.QuotaService quotas, JdbcClient db) {
         this.quotas = quotas;
         this.db = db;
     }
@@ -39,14 +37,9 @@ class UsageController {
         if (r.eventId().startsWith("rsv:")) {
             throw new ai.metermind.web.ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "The rsv: prefix is reserved");
         }
-        var accepted = usage.accept(c.tenantId(), new UsageService.Command(r.eventId(), r.customerId(), r.metricId(),
+        // Goes through the quota service, so sending usage directly cannot be used to skip the quota.
+        return quotas.acceptDirectUsage(c.tenantId(), new UsageService.Command(r.eventId(), r.customerId(), r.metricId(),
                 r.quantity(), r.occurredAt(), r.metadata()));
-        // The usage is stored (the transaction has committed). Count it against the quota too, so sending
-        // usage directly cannot be used to skip the quota. A retry of the same event is not counted again.
-        if (!accepted.duplicate()) {
-            quotas.recordDirectUsage(c.tenantId(), r.customerId(), r.metricId(), Periods.of(r.occurredAt()), r.quantity());
-        }
-        return accepted;
     }
 
     @GetMapping
