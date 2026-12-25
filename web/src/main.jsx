@@ -1,21 +1,19 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, canBill, describe, login, logout } from './api';
 import './style.css';
 
-type Row = Record<string, any>;
-
-function useData<T>(path: string) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+function useData(path) {
+  const [state, setState] = useState({ loading: true });
   const reload = useCallback(() => {
     setState(s => ({ ...s, loading: true }));
-    api<T>(path).then(data => setState({ data, loading: false }), e => setState({ error: describe(e), loading: false }));
+    api(path).then(data => setState({ data, loading: false }), e => setState({ error: describe(e), loading: false }));
   }, [path]);
   useEffect(reload, [reload]);
   return { ...state, reload };
 }
 
-function Table({ rows, onPick }: { rows: Row[]; onPick?: (r: Row) => void }) {
+function Table({ rows, onPick }) {
   if (!rows.length) return <p className="muted">Nothing here yet.</p>;
   const columns = Object.keys(rows[0]);
   return (
@@ -29,8 +27,8 @@ function Table({ rows, onPick }: { rows: Row[]; onPick?: (r: Row) => void }) {
   );
 }
 
-function List({ path, title, onPick }: { path: string; title: string; onPick?: (r: Row) => void }) {
-  const { data, error, loading, reload } = useData<Row[]>(path);
+function List({ path, title, onPick }) {
+  const { data, error, loading, reload } = useData(path);
   return (
     <section>
       <h2>{title} <button onClick={reload}>Refresh</button></h2>
@@ -40,7 +38,7 @@ function List({ path, title, onPick }: { path: string; title: string; onPick?: (
 }
 
 function Processing() {
-  const { data, error } = useData<Row>('/processing');
+  const { data, error } = useData('/processing');
   return (
     <>
       <section><h2>Processing freshness</h2>
@@ -52,13 +50,13 @@ function Processing() {
 }
 
 function Quota() {
-  const customers = useData<Row[]>('/customers');
-  const metrics = useData<Row[]>('/metrics');
+  const customers = useData('/customers');
+  const metrics = useData('/metrics');
   const [customer, setCustomer] = useState('');
   const [metric, setMetric] = useState('');
-  const [out, setOut] = useState<Row>();
+  const [out, setOut] = useState();
   const [error, setError] = useState('');
-  const check = (e: FormEvent) => {
+  const check = (e) => {
     e.preventDefault();
     setError('');
     setOut(undefined);
@@ -79,11 +77,11 @@ function Quota() {
   );
 }
 
-function InvoiceDetail({ id, role, back }: { id: string; role: string; back: () => void }) {
-  const { data, error, reload } = useData<Row>(`/invoices/${id}`);
+function InvoiceDetail({ id, role, back }) {
+  const { data, error, reload } = useData(`/invoices/${id}`);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const act = async (action: string, body?: unknown, method = 'POST') => {
+  const act = async (action, body, method = 'POST') => {
     setBusy(true);
     setMessage('');
     try {
@@ -131,15 +129,15 @@ function InvoiceDetail({ id, role, back }: { id: string; role: string; back: () 
   );
 }
 
-const TABS = ['Invoices', 'Customers', 'Plans', 'Subscriptions', 'Usage', 'Processing', 'Quota', 'Webhooks'] as const;
+const TABS = ['Invoices', 'Customers', 'Plans', 'Subscriptions', 'Usage', 'Processing', 'Quota', 'Webhooks'];
 
 function App() {
-  const [me, setMe] = useState<Row>();
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Invoices');
-  const [invoice, setInvoice] = useState<string>();
+  const [me, setMe] = useState();
+  const [tab, setTab] = useState('Invoices');
+  const [invoice, setInvoice] = useState();
   const [error, setError] = useState('');
 
-  const signIn = async (e: FormEvent<HTMLFormElement>) => {
+  const signIn = async (e) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     try {
@@ -182,4 +180,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')).render(<App />);

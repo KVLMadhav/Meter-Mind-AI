@@ -3,7 +3,7 @@
 **A multi-tenant usage-metering and billing backend: ingest usage events, aggregate them through Kafka, enforce quotas, price with graduated tiers, and refuse to finalize any invoice that fails reconciliation.**
 
 [![ci](https://github.com/KVLMadhav/Meter-Mind-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/KVLMadhav/Meter-Mind-AI/actions/workflows/ci.yml)
-![Java 21](https://img.shields.io/badge/Java-21-orange) ![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue) ![Kafka](https://img.shields.io/badge/Kafka-4.1-231F20) ![Redis](https://img.shields.io/badge/Redis-7-DC382D) ![React](https://img.shields.io/badge/React-TypeScript-61DAFB) ![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688)
+![Java 21](https://img.shields.io/badge/Java-21-orange) ![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue) ![Kafka](https://img.shields.io/badge/Kafka-4.1-231F20) ![Redis](https://img.shields.io/badge/Redis-7-DC382D) ![React](https://img.shields.io/badge/React-JavaScript-61DAFB) ![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688)
 
 A portfolio project, **not production software**. Everything below is implemented and exercised end to end by the CI `stack` job, except where marked NOT TESTED.
 
@@ -30,7 +30,7 @@ The end-to-end demo (`scripts/demo.py`, run on every CI build) tells the story:
 | Invoicing | Draft, reconcile, `BLOCKED` / `READY_TO_FINALIZE`, repair with preview, adjustments, finalize (checks rerun at finalize time) |
 | Webhooks | Signed delivery, delivery log, outbound URL guard |
 | AI explanations | Read-only Python service, strict request schema, citations must point to supplied evidence; off by default |
-| Dashboard | React + TypeScript; viewers cannot see Finalize |
+| Dashboard | React in plain JavaScript (Vite); viewers cannot see Finalize |
 | Observability | Prometheus metrics, provisioned Grafana dashboard, correlation IDs |
 
 Architecture diagrams (components, entities, usage sequence, quota and invoice state machines) are in [docs/architecture.md](docs/architecture.md).
@@ -78,7 +78,7 @@ Set `AI_ENABLED=true` in `.env`. The default provider is a deterministic **fake*
 
 ## Tests
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four jobs on every push: Java tests against real PostgreSQL, Redis and Kafka, plus a restart check that applied migrations do not change; web typecheck, tests and build; Python tests; and the full Compose stack with the demo, a Playwright browser check and Prometheus/Grafana checks.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four jobs on every push: Java tests against real PostgreSQL, Redis and Kafka, plus a restart check that applied migrations do not change; web tests and build; Python tests; and the full Compose stack with the demo, a Playwright browser check and Prometheus/Grafana checks.
 
 To run locally (Java 21, Maven, Node 22, Python 3.12):
 
@@ -98,7 +98,7 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 | Check | Status |
 |---|---|
 | Java tests on real PostgreSQL, Redis, Kafka; migration restart check; real Redis stop/start drill | PASS (CI, 75 tests on 22 Dec; 79 locally with the day 7 tests) |
-| Web typecheck, 2 unit tests, build | PASS (CI) |
+| Web: 2 unit tests, build | PASS (CI) |
 | AI service and receiver tests | PASS (CI, 7 tests; the 4 added on day 7 run on the next CI build) |
 | Compose demo: 12,000 units to INR 1,040.00, block, repair, finalize, signed webhook | PASS (CI) |
 | Dashboard in a real browser; viewer has no Finalize and is refused by the API | PASS (CI) |
