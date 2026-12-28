@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f6f8; color: #1c2430; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+a { color: #14508c; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 12px 24px; background: #17324d; color: #fff; }
+header nav { display: flex; gap: 16px; }
+header a { color: #fff; }
+header form { margin-left: auto; }
+main { max-width: 960px; margin: 0 auto; padding: 24px; }
+h1 { margin: 0 0 16px; font-size: 1.6rem; }
+h2 { margin: 0; font-size: 1.1rem; }
+.card { margin: 0 0 24px; padding: 16px; background: #fff; border: 1px solid #d5dae1; border-radius: 6px; }
+.narrow { max-width: 420px; margin-top: 24px; }
+.scroll { overflow-x: auto; background: #fff; border: 1px solid #d5dae1; border-radius: 6px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #e6e9ee; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
+dt { color: #55606e; }
+dd { margin: 0; }
+label { display: block; margin: 12px 0; font-weight: 600; }
+input { display: block; width: 100%; margin-top: 4px; padding: 9px; border: 1px solid #8a94a1; border-radius: 4px; font: inherit; }
+button { padding: 10px 16px; background: #14508c; color: #fff; border: 0; border-radius: 4px; font: inherit; cursor: pointer; }
+button.plain { padding: 4px 10px; background: none; border: 1px solid #fff; }
+:focus-visible { outline: 3px solid #e09b2d; outline-offset: 2px; }
+.error, .ok { padding: 10px 14px; border-radius: 4px; }
+.error { background: #fdeaea; color: #8a1f1f; }
+.ok { background: #e7f4ea; color: #1d5b2d; }
+.pages { display: flex; gap: 16px; margin-top: 16px; }
+@media (max-width: 600px) {
+  main { padding: 16px; }
+  dl { grid-template-columns: 1fr; gap: 0; }
+  dd { margin-bottom: 10px; }
+}

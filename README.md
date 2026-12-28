@@ -31,6 +31,7 @@ The end-to-end demo (`scripts/demo.py`, run on every CI build) tells the story:
 | Webhooks | Signed delivery, delivery log, outbound URL guard |
 | AI explanations | Read-only Python service, strict request schema, citations must point to supplied evidence; off by default |
 | Dashboard | React + TypeScript; viewers cannot see Finalize |
+| [Finance console](finance-console/README.md) | Optional Servlet and JSP application. Posts finalized invoices to an Oracle double-entry ledger through a PL/SQL package, with reversals and a trial balance |
 | Observability | Prometheus metrics, provisioned Grafana dashboard, correlation IDs |
 
 Architecture diagrams (components, entities, usage sequence, quota and invoice state machines) are in [docs/architecture.md](docs/architecture.md).
@@ -43,6 +44,8 @@ flowchart LR
   API -- outbox relay --> Kafka
   Kafka -- aggregator --> API
   API -- signed webhook --> Receiver
+  API -- signed webhook --> Console[Finance console, Servlets and JSP]
+  Console -- PL/SQL package --> Oracle[(Oracle ledger)]
   API -- evidence only --> AI[FastAPI explainer]
   Prom[Prometheus] --> API
   Grafana --> Prom
@@ -69,6 +72,7 @@ On Windows PowerShell use `Copy-Item .env.example .env` and `python scripts/demo
 | Grafana | http://127.0.0.1:3001 |
 | Prometheus | http://127.0.0.1:9090 |
 | Webhook test receiver | http://127.0.0.1:9000 |
+| Finance console (needs `--profile finance`) | http://127.0.0.1:8081 |
 
 Sign in with tenant `acme` as `admin@acme.test` or `viewer@acme.test`, using the password from `.env` (`globex` is a second tenant). Open an invoice marked BLOCKED to see the reconciliation findings. Stop without deleting data: `docker compose stop`.
 
@@ -78,7 +82,7 @@ Set `AI_ENABLED=true` in `.env`. The default provider is a deterministic **fake*
 
 ## Tests
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four jobs on every push: Java tests against real PostgreSQL, Redis and Kafka, plus a restart check that applied migrations do not change; web typecheck, tests and build; Python tests; and the full Compose stack with the demo, a Playwright browser check and Prometheus/Grafana checks.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs five jobs on every push: Java tests against real PostgreSQL, Redis and Kafka, plus a restart check that applied migrations do not change; web typecheck, tests and build; Python tests; the finance console on a real Oracle database, from a finalized invoice to the JSP pages; and the full Compose stack with the demo, a Playwright browser check and Prometheus/Grafana checks.
 
 To run locally (Java 21, Maven, Node 22, Python 3.12):
 
@@ -102,6 +106,7 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 | AI service and receiver tests | PASS (CI, 7 tests; the 4 added on day 7 run on the next CI build) |
 | Compose demo: 12,000 units to INR 1,040.00, block, repair, finalize, signed webhook | PASS (CI) |
 | Dashboard in a real browser; viewer has no Finalize and is refused by the API | PASS (CI) |
+| Finance console: PL/SQL package on real Oracle, servlet and JSP tests, invoice to ledger end to end | PASS (CI) |
 | Live AI provider, k6 load script, killing processes mid-work, multiple app instances | NOT TESTED |
 | Independent review | NOT TESTED (all review so far is by the author) |
 

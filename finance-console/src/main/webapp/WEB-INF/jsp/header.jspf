@@ -1,0 +1,28 @@
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" trimDirectiveWhitespaces="true" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
+<fmt:setLocale value="en_US"/>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MeterMind finance console</title>
+  <link rel="stylesheet" href="<c:url value='/style.css'/>">
+</head>
+<body>
+<header>
+  <strong>MeterMind finance console</strong>
+  <c:if test="${not empty sessionScope.user}">
+    <nav aria-label="Main">
+      <a href="<c:url value='/entries'/>">Journal</a>
+      <a href="<c:url value='/trial-balance'/>">Trial balance</a>
+    </nav>
+    <form method="post" action="<c:url value='/logout'/>">
+      <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+      <button class="plain">Sign out <c:out value="${sessionScope.user}"/></button>
+    </form>
+  </c:if>
+</header>
+<main>
+<c:if test="${not empty error}"><p class="error" role="alert"><c:out value="${error}"/></p></c:if>
