@@ -129,3 +129,8 @@ From [docs/final-verification-report.md](docs/final-verification-report.md):
 ## Read next
 
 [Architecture](docs/architecture.md) · [Final verification](docs/final-verification-report.md) · [Implementation plan](docs/implementation-plan.md) · [Daily build reports](docs/daily-reports/)
+
+## License
+
+Copyright 2026 KVL Madhav. Licensed under the [Apache License 2.0](LICENSE).
+Third-party dependencies keep their own licenses.
